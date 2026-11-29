@@ -13,6 +13,12 @@ import {
   replaceCaseHistoryExam,
   replaceCaseHistorySection,
 } from "@/app/patients/[id]/case-history/actions";
+import {
+  approveDischargeSectionAction,
+  saveDischargeSection,
+  setDischargeNotRecordedAction,
+} from "@/app/patients/[id]/discharge/actions";
+import type { DischargeSectionId } from "@/lib/discharge-entities";
 import { queueItem, type OfflineAction } from "@/lib/outbox";
 
 /**
@@ -25,8 +31,9 @@ import { queueItem, type OfflineAction } from "@/lib/outbox";
  * the recordings. Named, not imported, in lib/outbox.ts: a queued row carries the name and the
  * arguments, and this map resolves it when the queue is flushed.
  *
- * Identity edits and discharge are deliberately not here: two phones editing the same name
- * offline is a conflict, not a queue.
+ * Identity edits are deliberately not here: two phones editing the same name offline is a
+ * conflict, not a queue. Discharge was kept out for the same reason until each doctor had their
+ * own summary (patch 0121); a section write now replaces a section of the writer's own row.
  */
 export const OFFLINE_ACTIONS = {
   tick: (observationId: string, patientId: string) => {
@@ -50,6 +57,10 @@ export const OFFLINE_ACTIONS = {
   caseSection: replaceCaseHistorySection,
   caseExam: replaceCaseHistoryExam,
   caseNegatives: applyRelevantNegatives,
+  dischargeSection: (patientId: string, section: DischargeSectionId, value: unknown, summary: string) =>
+    saveDischargeSection(patientId, section, value, false, summary),
+  dischargeApprove: approveDischargeSectionAction,
+  dischargeNotRecorded: setDischargeNotRecordedAction,
 } satisfies Record<string, OfflineAction>;
 
 type Actions = typeof OFFLINE_ACTIONS;
@@ -66,8 +77,19 @@ export async function runOrQueue<K extends keyof Actions>(
   label: string,
   ...args: Parameters<Actions[K]>
 ): Promise<RunResult> {
+  return runOrQueueKeyed(undefined, name, label, ...args);
+}
+
+/** runOrQueue for a write that replaces a whole value: a newer queued copy under the same
+ *  `key` supersedes the older one (lib/outbox.ts). */
+export async function runOrQueueKeyed<K extends keyof Actions>(
+  key: string | undefined,
+  name: K,
+  label: string,
+  ...args: Parameters<Actions[K]>
+): Promise<RunResult> {
   const queue = async (): Promise<RunResult> => {
-    await queueItem({ kind: "action", url: "", action: name, args, label });
+    await queueItem({ kind: "action", url: "", action: name, args, label, key });
     return { ok: true, queued: true };
   };
   if (!navigator.onLine) return queue();

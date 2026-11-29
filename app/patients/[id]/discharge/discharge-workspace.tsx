@@ -34,11 +34,11 @@ import DiagnosisCombobox from "../../diagnosis-combobox";
 import { SelChip, OptionRow, Toggle, genBtn, statusChip } from "../card-kit";
 import { usePublishedHeight } from "@/lib/use-published-height";
 import { Camera, CircleAlert, Check, ChevronLeft, ChevronRight, Mic, Sparkles, TriangleAlert } from "lucide-react";
+import { runOrQueue, runOrQueueKeyed } from "@/lib/offline-actions";
+import { listWaiting } from "@/lib/outbox";
+import { localSections, rememberSection, withLocalEdits } from "@/lib/discharge-local";
 import {
-  saveDischargeSection,
-  setDischargeNotRecordedAction,
   revalidateDischargeAction,
-  approveDischargeSectionAction,
   finaliseDischargeAction,
   reopenDischargeAction,
   resetDischargeAction,
@@ -174,6 +174,7 @@ function Sources({ ids, sources, patientId }: { ids?: string[]; sources?: Discha
 export default function DischargeWorkspace({
   patientId,
   summary,
+  renderedAt,
   initialDraft,
   checkContext,
   wardId,
@@ -187,6 +188,9 @@ export default function DischargeWorkspace({
   patientId: string;
   /** Which of the patient's summaries this is: a row id, or "mine" before the first save. */
   summary?: string;
+  /** When the server built this page — a copy drawn with no signal keeps the old time, which
+   *  is how sections saved on the phone since then are told apart (lib/discharge-local.ts). */
+  renderedAt?: string;
   initialDraft: DischargeDraft;
   checkContext: DischargeCheckContext;
   wardId: string;
@@ -288,10 +292,23 @@ export default function DischargeWorkspace({
     if (sections.length === 0) return true;
     setSaveState("saving");
     let ok = true;
+    let queued = false;
     for (const section of sections) {
-      const result = await saveDischargeSection(patientId, section, sectionValue(draftRef.current, section), revalidate, summary);
+      const value = sectionValue(draftRef.current, section);
+      // No signal: the section waits on the phone and is sent later, newest copy only.
+      const result = await runOrQueueKeyed(
+        `discharge:${patientId}:${summary}:${section}`,
+        "dischargeSection",
+        "Discharge summary",
+        patientId,
+        section,
+        value,
+        summary ?? "mine"
+      );
       if (result.ok) {
-        if (!revalidate) savedQuietly.current = true;
+        rememberSection(patientId, summary ?? "mine", section, value);
+        if (result.queued) queued = true;
+        else savedQuietly.current = true;
         setDirty((s) => {
           const n = new Set(s);
           n.delete(section);
@@ -303,8 +320,28 @@ export default function DischargeWorkspace({
       }
     }
     setSaveState(ok ? "saved" : "error");
+    if (queued) setMessage("No signal — saved on this phone. It will be sent when you are back online.");
+    else if (revalidate && savedQuietly.current) void revalidateDischargeAction(patientId).catch(() => {});
     return ok;
   };
+
+  // A page drawn from the phone's saved copy predates whatever was typed since: lay this
+  // phone's own later saves, and anything still waiting to be sent, back over it.
+  useEffect(() => {
+    if (oneOff || !summary) return;
+    let live = true;
+    void listWaiting().then((waiting) => {
+      const queued = waiting
+        .filter((i) => i.action === "dischargeSection" && i.args?.[0] === patientId && i.args?.[3] === summary)
+        .map((i) => ({ section: i.args?.[1] as DischargeSectionId, value: i.args?.[2] }));
+      const rendered = renderedAt ? Date.parse(renderedAt) : Date.now();
+      if (live) setDraft((d) => withLocalEdits(d, rendered, localSections(patientId, summary), queued));
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const scheduleSave = () => {
     if (oneOff) return;
@@ -318,7 +355,7 @@ export default function DischargeWorkspace({
     return () => {
       if (oneOff) return;
       if (dirtyRef.current.size > 0) void flushSaves(true);
-      else if (savedQuietly.current) void revalidateDischargeAction(patientId);
+      else if (savedQuietly.current) void revalidateDischargeAction(patientId).catch(() => {});
       if (saveTimer.current) clearTimeout(saveTimer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -471,7 +508,14 @@ export default function DischargeWorkspace({
 
     void (async () => {
       await flushSaves(); // the edited text must be stored before it is approved
-      const result = await approveDischargeSectionAction(patientId, section, summary);
+      // With no signal the approval waits behind the section it approves, in the same queue.
+      const result = await runOrQueue("dischargeApprove", "Discharge approval", patientId, section, summary ?? "mine");
+      // Remembered as approved, so a page redrawn with no signal does not show it unapproved.
+      if (result.ok)
+        rememberSection(patientId, summary ?? "mine", section, {
+          ...(sectionValue(draftRef.current, section) as object),
+          approvedAt: now,
+        });
       if (!result.ok) {
         setMessage(result.error ?? "Could not approve — try again.");
         // roll the badge back
@@ -493,7 +537,11 @@ export default function DischargeWorkspace({
         stop(false);
         return setIsFinalising(false);
       }
-      const result = await finaliseDischargeAction(patientId, summary);
+      const result = await finaliseDischargeAction(patientId, summary).catch(() => ({
+        ok: false as const,
+        blocking: undefined,
+        error: "No signal — everything is saved on this phone. Finalise when you are back online.",
+      }));
       stop(result.ok);
       if (!result.ok) {
         setIsFinalising(false);
@@ -534,7 +582,10 @@ export default function DischargeWorkspace({
   function reopen() {
     setDraft((d) => ({ ...d, status: "draft" }));
     void (async () => {
-      const result = await reopenDischargeAction(patientId, summary);
+      const result = await reopenDischargeAction(patientId, summary).catch(() => ({
+        ok: false as const,
+        error: "No signal — reopen it when you are back online.",
+      }));
       if (!result.ok) {
         setMessage(result.error ?? "Could not reopen.");
         setDraft((d) => ({ ...d, status: "finalised" }));
@@ -545,7 +596,10 @@ export default function DischargeWorkspace({
   function reset() {
     setAskReset(false);
     startTransition(async () => {
-      const result = await resetDischargeAction(patientId, summary);
+      const result = await resetDischargeAction(patientId, summary).catch(() => ({
+        ok: false as const,
+        error: "No signal — nothing was discarded.",
+      }));
       if (!result.ok) return setMessage(result.error ?? "Could not reset.");
       // A full reload so every section re-reads the freshly compiled draft.
       window.location.reload();
@@ -1056,7 +1110,7 @@ export default function DischargeWorkspace({
                       ? (draft.notRecorded ?? []).filter((x) => x !== "medications")
                       : [...(draft.notRecorded ?? []), "medications" as DischargeSectionId];
                     setDraft((d) => ({ ...d, notRecorded: next }));
-                    void setDischargeNotRecordedAction(patientId, next, summary).then((r) => {
+                    void runOrQueue("dischargeNotRecorded", "Discharge summary", patientId, next, summary ?? "mine").then((r) => {
                       if (!r.ok) setMessage(r.error ?? "Could not save the mark.");
                     });
                   }}

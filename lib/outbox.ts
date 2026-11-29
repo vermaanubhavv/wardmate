@@ -58,6 +58,10 @@ export type Pending = {
    *  this module stays free of server code and testable. */
   action?: string;
   args?: unknown[];
+  /** An action that replaces a whole value (one section of a discharge summary): queuing it
+   *  again under the same key drops the older copy, so an hour of typing with no signal is one
+   *  row waiting, not one per pause. */
+  key?: string;
   /** A live-panel take recorded with no signal (kind "dictation"): which screen it was for
    *  ("note" | "discharge" | "clerking") and when it was said — the server files it at that time. */
   screen?: string;
@@ -206,6 +210,17 @@ export async function recoverInterruptedChunks(): Promise<Pending[]> {
 }
 
 /**
+ * The queue is sent in queuedAt order, and order matters: an approval must follow the section
+ * it approves. Two items queued inside one millisecond would tie and sort either way, so each
+ * stamp is at least a millisecond after the last one this tab gave out.
+ */
+let lastQueuedAt = 0;
+function nextQueuedAt(): string {
+  lastQueuedAt = Math.max(Date.now(), lastQueuedAt + 1);
+  return new Date(lastQueuedAt).toISOString();
+}
+
+/**
  * Save a recording under a caller-chosen id, replacing any earlier save of the same id.
  *
  * A recorder writes its audio here BEFORE it tries to upload — so a phone that is locked,
@@ -217,7 +232,7 @@ export async function saveRecording(
   id: string,
   item: Omit<Pending, "id" | "queuedAt" | "attempts">
 ) {
-  const full: Pending = { ...item, id, queuedAt: new Date().toISOString(), attempts: 0 };
+  const full: Pending = { ...item, id, queuedAt: nextQueuedAt(), attempts: 0 };
   await tx("readwrite", (s) => s.put(full));
   return full;
 }
@@ -227,6 +242,9 @@ export async function saveRecording(
  * row shape, same bar, same flush. Announces itself so the bar shows the count at once.
  */
 export async function queueItem(item: Omit<Pending, "id" | "queuedAt" | "attempts">) {
+  if (item.key)
+    for (const old of await listPending().catch(() => [] as Pending[]))
+      if (old.key === item.key && !inFlight.has(old.id)) await remove(old.id);
   const full = await saveRecording(crypto.randomUUID(), item);
   window.dispatchEvent(new Event("outbox-changed"));
   return full;

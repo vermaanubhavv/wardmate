@@ -13,8 +13,8 @@ never something the summary depends on.
 
 - **Everything works with no signal.** The default draft of every section is built by fixed
   rules. AI is optional and paid.
-- **Compile on the phone.** The patient's record is kept on the phone and the same compiler
-  runs there.
+- **The summary opens and is worked on with no signal.** First planned as compiling on the
+  phone; built as keeping the last compiled copy plus the phone's own edits (step 4 says why).
 - **Several summaries per patient, all kept.** Two doctors who each start one offline both keep
   theirs; nothing is merged and nothing is overwritten. Which one is printed and sent with the
   patient is decided later, by people.
@@ -48,14 +48,35 @@ never something the summary depends on.
    the doctor's own (`?s=mine`), or by default their own if they have one, else the latest.
    The Discharge tab lists every summary (`/api/patients/[id]/discharge/summaries`,
    `listDischargeSummaries`). A doctor can discard only their own.
-4. **Compile on the phone.** Keep each ward patient's observations in IndexedDB beside the
-   outbox (`lib/outbox.ts`), run `compileDischargeDraft` and `runDischargeChecks` in the
-   browser, and keep the template data out of the first load (see
-   `lib/discharge-template-match.ts` for why that matters).
-5. **Save on the phone, send later.** Discharge edits join the outbox, each tied to its own
-   summary row so two phones never write the same one. A summary that exists only on a phone
-   joins the Discharge tab's list.
-6. **Report photos queue** until there is signal.
+4. **The summary opens with no signal — done, not yet tried on a phone.** Not by compiling on
+   the phone, which turned out to be unnecessary: the record cannot grow without signal
+   (turning speech into values needs the server), so the last server-compiled page plus this
+   phone's own edits is everything an on-phone compile could produce. `KeepDischarge`
+   (`app/patients/[id]/keep-discharge.tsx`) fetches the summary page whenever a patient is
+   opened with signal, which makes `public/sw.js` keep it.
+5. **Save on the phone, send later — done, not yet tried on a phone.** Section saves, approvals
+   and the "nothing to list" mark go through `runOrQueue` like the note cards
+   (`lib/offline-actions.ts`); a section typed repeatedly offline is one row in the outbox
+   (`key`), sent in order. `lib/discharge-local.ts` remembers every save and lays it back over
+   a page redrawn from the phone's copy. Finalise, Reopen and Discard need signal and say so.
+6. **Report photos queue — done.** A photo taken with no signal on "Add investigation reports"
+   joins the outbox and is read later into To check, like one taken from the Tests tab.
+
+## Before this merges
+
+Nothing below has been done; a cloud session has no database and no phone.
+
+- Run patch `0121` against a copy of the database and open a patient who already has a summary.
+- On a phone, with signal: open a patient, wait a few seconds, switch to aeroplane mode, open
+  Discharge, type in two sections, approve the Clinical Course, close and reopen the app. The
+  edits and the approval should still be there, and the bar should show them waiting.
+- Back online: the queue sends; the server copy matches the phone.
+- Two accounts on one patient: each starts a summary; both appear on the Discharge tab; neither
+  can discard the other's.
+- A clinician reads the three rule-built sections for a few real stays and signs off the
+  choices in `lib/discharge-rules.ts` (see below).
+- Decide whether the proofread on Print stays automatic (it is the one model call left that
+  nobody asks for; it does nothing with no signal).
 
 ## Where the rules come from
 

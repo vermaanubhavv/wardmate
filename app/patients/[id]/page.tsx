@@ -62,6 +62,7 @@ import { CaseHistoryCard, ObjectiveSummaryView } from "./case-history-card";
 import RoutineRoundButton from "./routine-round";
 import SoapRows from "./soap-rows";
 import DischargeTab from "./discharge-tab";
+import KeepDischarge from "./keep-discharge";
 import InvestigationsSection from "./investigations-section";
 import ScoringTaskRows from "./scoring/task-rows";
 import ScoreCards from "./scoring/score-card";
@@ -1108,6 +1109,7 @@ export default async function PatientPage({
         )}
       </header>
 
+      <KeepDischarge patientId={patient.id} />
       <PatientTabs
         tabs={[
           {

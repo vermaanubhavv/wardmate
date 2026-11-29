@@ -45,6 +45,7 @@ export default async function DischargeWorkspacePage({
       <DischargeWorkspace
         patientId={id}
         summary={context.row?.id ?? MINE}
+        renderedAt={new Date().toISOString()}
         initialDraft={draft}
         checkContext={checkContext}
         wardId={context.wardId}

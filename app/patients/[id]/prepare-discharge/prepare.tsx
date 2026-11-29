@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Camera, Check, CircleAlert, FlaskConical, LoaderCircle, TriangleAlert } from "lucide-react";
 import type { PaperKind } from "@/lib/read-paper";
+import { queueItem } from "@/lib/outbox";
 
 type LabValue = {
   label: string;
@@ -20,7 +21,8 @@ type LabValue = {
 type Page = {
   id: string;
   fileName: string;
-  status: "reading" | "read" | "failed";
+  /** "waiting": no signal — the photo is in the outbox (lib/outbox.ts) and will be read later. */
+  status: "reading" | "read" | "failed" | "waiting";
   error: string | null;
   kind: PaperKind;
   kindConfidence: "high" | "low";
@@ -121,11 +123,26 @@ export default function Prepare({ patientId }: { patientId: string }) {
             )
           );
         } catch {
+          // No signal. A photo cannot be read without the server, so it waits on the phone with
+          // the recordings and is read when the signal returns — into To check, like a report
+          // photographed from the Tests tab.
+          const kept = await queueItem({
+            kind: "photo",
+            url: "/api/entries/photo",
+            patientId,
+            photo: file,
+            label: "Photo of a report",
+          }).then(
+            () => true,
+            () => false
+          );
           setPages((prev) =>
             prev.map((p) =>
-              p.id === fresh[i].id
-                ? { ...p, status: "failed", error: "No signal. Try that page again." }
-                : p
+              p.id !== fresh[i].id
+                ? p
+                : kept
+                  ? { ...p, status: "waiting" }
+                  : { ...p, status: "failed", error: "No signal, and this phone could not keep the photo. Try that page again." }
             )
           );
         }
@@ -218,6 +235,11 @@ export default function Prepare({ patientId }: { patientId: string }) {
                 Reading…
               </span>
             )}
+            {page.status === "waiting" && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-warn-bg px-2 py-0.5 text-caption font-semibold text-warn-fg">
+                Waiting for signal
+              </span>
+            )}
             {page.status === "failed" && (
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-critical-bg px-2 py-0.5 text-caption font-semibold text-critical-fg">
                 <TriangleAlert className="h-3 w-3" strokeWidth={2.6} />
@@ -240,6 +262,14 @@ export default function Prepare({ patientId }: { patientId: string }) {
               </span>
             )}
           </div>
+
+          {page.status === "waiting" && (
+            <p className="mt-2 text-footnote leading-relaxed text-muted">
+              No signal — saved on this phone. It will be read when you are back online, and its
+              values will be in To check for you to confirm. You can type results into the summary
+              meanwhile.
+            </p>
+          )}
 
           {page.status === "failed" && page.error && (
             <p className="mt-2 text-footnote leading-relaxed text-critical-fg">{page.error}</p>

@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { WordmarkText } from "@/app/wordmark";
 import Mark from "@/app/mark";
 import { clearOutbox } from "@/lib/outbox";
+import { clearLocalDischarge } from "@/lib/discharge-local";
 import InstallHint, { isNativeApp, subscribeNever } from "@/app/install-hint";
 import { Mail, KeyRound, TriangleAlert } from "lucide-react";
 
@@ -63,6 +64,7 @@ export default function LoginPage() {
   useEffect(() => {
     if (!signedOut) return;
     clearOutbox();
+    clearLocalDischarge();
     // The cached ward screens too: public/sw.js empties them on this message.
     navigator.serviceWorker?.ready.then((reg) => reg.active?.postMessage("clear-pages")).catch(() => {});
   }, [signedOut]);
