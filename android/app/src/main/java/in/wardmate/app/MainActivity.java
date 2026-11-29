@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // Must run before super.onCreate(), which is what actually builds the bridge.
         registerPlugin(RecordingServicePlugin.class);
+        registerPlugin(OnDeviceSpeechPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

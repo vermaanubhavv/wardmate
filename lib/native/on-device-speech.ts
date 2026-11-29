@@ -9,10 +9,11 @@
  * record, never sent to the server and never turned into values: the server still transcribes
  * the original audio, and that stays the only source of anything clinical.
  *
- * Only the iPhone app has the native half (the "transcribe" handler in
- * ios/App/App/SceneDelegate.swift), and only a build made after it was added. Everywhere else
- * `onDeviceSpeechAvailable()` is false and nothing happens.
+ * The native half is the "transcribe" handler in ios/App/App/SceneDelegate.swift on iPhone and
+ * OnDeviceSpeechPlugin.java on Android (Android 13 or later) — in app builds made after each was
+ * added. Everywhere else `onDeviceSpeechAvailable()` is false and nothing happens.
  */
+import { Capacitor, registerPlugin } from "@capacitor/core";
 
 type Handler = { postMessage(message: unknown): void };
 export type Heard = { text: string } | { error: string };
@@ -21,8 +22,15 @@ const handler = (): Handler | undefined =>
   (globalThis as unknown as { webkit?: { messageHandlers?: { transcribe?: Handler } } }).webkit?.messageHandlers
     ?.transcribe;
 
+const AndroidSpeech = registerPlugin<{
+  transcribe(job: { audio: string; ext: string }): Promise<{ text?: string; error?: string }>;
+}>("OnDeviceSpeech");
+
+/** True only in an Android app build that carries the plugin; an older build has no such name. */
+const onAndroid = () => Capacitor.getPlatform() === "android" && Capacitor.isPluginAvailable("OnDeviceSpeech");
+
 export function onDeviceSpeechAvailable(): boolean {
-  return Boolean(handler());
+  return Boolean(handler()) || onAndroid();
 }
 
 /** The native side has two minutes; a recording is three at most, and recognition runs faster
@@ -39,6 +47,17 @@ async function base64(blob: Blob): Promise<string> {
 
 /** What the phone heard in this recording. Resolves, never rejects. */
 export async function hearOnDevice(audio: Blob, ext: string): Promise<Heard> {
+  if (onAndroid()) {
+    // Capacitor answers the call itself, so there is no event to wait for. The plugin gives up
+    // by itself just inside PATIENCE_MS.
+    try {
+      const heard = await AndroidSpeech.transcribe({ audio: await base64(audio), ext });
+      return heard.error ? { error: heard.error } : { text: (heard.text ?? "").trim() };
+    } catch {
+      return { error: "The app could not listen to the recording." };
+    }
+  }
+
   const native = handler();
   if (!native) return { error: "This phone's app cannot do this yet." };
   const id = crypto.randomUUID();
