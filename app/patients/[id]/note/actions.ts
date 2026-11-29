@@ -324,3 +324,20 @@ export async function applyCompiledNote(
 export async function setAntibioticDayPosition(v: AntibioticDayPosition): Promise<void> {
   (await cookies()).set(ANTIBIOTIC_DAY_COOKIE, readDayPosition(v), { path: "/", maxAge: 31_536_000, sameSite: "lax" });
 }
+
+/** When today's round was actually seen, as the resident sets it on the print page (patch 0121).
+ *  Kept on today's manual entry beside its real recorded_at; null clears it back to "print time". */
+export async function setNoteSeenAt(patientId: string, seenAt: string | null): Promise<{ ok: boolean; error?: string }> {
+  const supabase = await createClient();
+  const user = await getUser();
+  if (!user) return { ok: false, error: "Not signed in." };
+  if (seenAt !== null && Number.isNaN(Date.parse(seenAt))) return { ok: false, error: "That isn't a date and time." };
+
+  const entryId = await todayManualEntryId(supabase, patientId, user.id);
+  if (!entryId) return { ok: false, error: "Could not open today's note." };
+  const { error } = await supabase.from("entries").update({ note_seen_at: seenAt }).eq("id", entryId);
+  if (error) return { ok: false, error: "Couldn't save the time. Try again." };
+
+  revalidateEverywhere(patientId);
+  return { ok: true };
+}

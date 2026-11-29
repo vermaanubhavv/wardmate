@@ -155,6 +155,9 @@ export function buildProgressNote(
      *  the drug line — the resident's choice on the print page. Absent: no days. */
     antibioticStarts?: Record<string, string>;
     antibioticDay?: AntibioticDayPosition;
+    /** When the round was actually seen, as the resident set it before printing (patch 0121).
+     *  Absent: the sheet shows the moment it was printed, as before. */
+    seenAt?: string | null;
   }
 ): ProgressNote {
   const noteConfig = options?.noteConfig ?? DEFAULT_PROGRESS_NOTE_CONFIG;
@@ -412,7 +415,7 @@ export function buildProgressNote(
     },
     caseSeenBy,
     practitionerName: options?.practitionerName?.trim() || null,
-    dateTime: now.toLocaleString("en-IN", {
+    dateTime: new Date(options?.seenAt ?? now).toLocaleString("en-IN", {
       timeZone: "Asia/Kolkata",
       day: "2-digit",
       month: "2-digit",

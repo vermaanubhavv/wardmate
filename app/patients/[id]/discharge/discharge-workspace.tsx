@@ -47,6 +47,7 @@ import OneOffStart, { EMPTY_ONE_OFF_START, type OneOffStartState } from "./one-o
 import DischargeSheet from "./sheet";
 import PrintButton from "../note/print-button";
 import type { DischargeDocument } from "@/lib/discharge-render";
+import { fromIstInput, toIstInput } from "@/lib/format-date";
 
 // The Admission Details card's option lists — real ones, kept short. Department/Specialty/Unit are
 // suggestions only; typing anything else is still fine. Consultant is a closed set on purpose —
@@ -787,6 +788,10 @@ export default function DischargeWorkspace({
             <div className="col-span-2">
               <SegmentedField label="Admission type" value={draft.admission.admissionType} options={ADMISSION_TYPES} onChange={(v) => patch("admission", "admission", { ...draft.admission, admissionType: v })} />
             </div>
+            <div className="col-span-2">
+              <Field label="Date and time of discharge" type="datetime-local" value={toIstInput(draft.admission.dischargedAt)} onChange={(v) => patch("admission", "admission", { ...draft.admission, dischargedAt: fromIstInput(v) })} />
+              <p className="mt-1 text-footnote text-muted">Left blank, it is filled with the time you finalise.</p>
+            </div>
           </div>
         );
 
@@ -1350,6 +1355,10 @@ export default function DischargeWorkspace({
             <Field label="Designation" value={draft.authentication.designation} onChange={(v) => patch("authentication", "authentication", { ...draft.authentication, designation: v })} />
             <Field label="Department" value={draft.authentication.department} onChange={(v) => patch("authentication", "authentication", { ...draft.authentication, department: v })} />
             <Field label="Senior reviewer (if required)" value={draft.authentication.seniorReviewer} onChange={(v) => patch("authentication", "authentication", { ...draft.authentication, seniorReviewer: v })} />
+            <div>
+              <Field label="Summary completed on" type="datetime-local" value={toIstInput(draft.authentication.completedAt)} onChange={(v) => patch("authentication", "authentication", { ...draft.authentication, completedAt: fromIstInput(v) })} />
+              <p className="mt-1 text-footnote text-muted">Left blank, it is filled with the time you finalise.</p>
+            </div>
           </>
         );
 
