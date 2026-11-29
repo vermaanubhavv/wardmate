@@ -11,7 +11,7 @@ const EVERY_MS = 15 * 60_000;
  * The summary is compiled on the server from the record, and the record cannot grow without
  * signal — turning speech into values needs the server — so the last compiled copy plus this
  * phone's own edits (lib/discharge-local.ts) is everything an on-phone compile could produce.
- * Fetching the page as a document is what makes public/sw.js save it; it draws nothing.
+ * The X-WM-Keep header is what makes public/sw.js save the page; nothing is drawn.
  *
  * ponytail: only patients opened on this phone, at most every 15 minutes each, and only the
  * summary the main button opens — warm the whole ward from the ward list, and other doctors'
@@ -29,7 +29,7 @@ export default function KeepDischarge({ patientId }: { patientId: string }) {
     }
     // After the patient's own screen has had the connection to itself.
     const timer = setTimeout(() => {
-      fetch(`/patients/${patientId}/discharge`, { headers: { accept: "text/html" } })
+      fetch(`/patients/${patientId}/discharge`, { headers: { accept: "text/html", "X-WM-Keep": "1" } })
         .then((r) => {
           if (r.ok) sessionStorage.setItem(key, String(Date.now()));
         })

@@ -131,6 +131,23 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // The app keeping a copy of a screen for later, not showing it (keep-discharge.tsx). Saved
+  // where a visit to that screen would save it, but it answers no screen: nothing is told that a
+  // fresher copy arrived, and an old copy is never handed back in its place. A fetch follows
+  // redirects, so a session that has ended comes back as the sign-in page — never saved.
+  if (request.headers.has("X-WM-Keep")) {
+    event.respondWith(
+      fetch(request).then((res) => {
+        if (res.ok && !res.redirected) {
+          const copy = res.clone();
+          caches.open(PAGES).then((c) => c.put(url.toString(), copy));
+        }
+        return res;
+      })
+    );
+    return;
+  }
+
   // Screens. Network first, always — a signal that works must win, so nobody is shown
   // yesterday's drain output while standing at the bed. The cache is the fallback only.
   //
