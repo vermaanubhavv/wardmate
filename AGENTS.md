@@ -29,3 +29,5 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   `docs/iv-fluid-electrolyte-correction.md`.
 - Offline discharge (rule-built drafts with no model, several summaries per patient, compile on
   the phone; built on its own branch): `docs/offline-discharge.md`.
+- On-device speech (a trial in the iPhone app: what the phone hears with no internet, shown beside
+  a bedside recording and never stored): `docs/on-device-speech-trial.md`.

@@ -28,6 +28,8 @@
 	<string>Photograph the ward register or a case sheet, so WardMate can read the patients off it instead of you typing them in.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>WardMate records your ward round so it can write the notes. Recording only ever starts when you press the record button.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Trial: WardMate asks this iPhone to write down what it heard in a recording, on the phone itself. Nothing is sent to Apple.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose a photo of the register or a case sheet you have already taken.</string>
 	<key>UIApplicationSceneManifest</key>

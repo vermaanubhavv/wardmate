@@ -58,6 +58,9 @@ export type Pending = {
    *  this module stays free of server code and testable. */
   action?: string;
   args?: unknown[];
+  /** TRIAL (lib/native/on-device-speech.ts): what the phone's own speech recognition made of
+   *  this recording, shown beside it while it waits. Never sent: body() does not read it. */
+  heard?: string;
   /** An action that replaces a whole value (one section of a discharge summary): queuing it
    *  again under the same key drops the older copy, so an hour of typing with no signal is one
    *  row waiting, not one per pause. */
@@ -248,6 +251,19 @@ export async function queueItem(item: Omit<Pending, "id" | "queuedAt" | "attempt
   const full = await saveRecording(crypto.randomUUID(), item);
   window.dispatchEvent(new Event("outbox-changed"));
   return full;
+}
+
+/** Note what the phone heard in a recording that is still waiting. Nothing happens if it has
+ *  already been sent: the server's transcript has replaced it. */
+export async function noteHeard(id: string, heard: string) {
+  try {
+    const item = (await listPending()).find((p) => p.id === id);
+    if (!item) return;
+    await tx("readwrite", (s) => s.put({ ...item, heard }));
+  } catch {
+    return;
+  }
+  window.dispatchEvent(new Event("outbox-changed"));
 }
 
 /** Throw away everything waiting — the deliberate sign-out, so a shared phone does not keep

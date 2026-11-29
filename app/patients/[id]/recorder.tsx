@@ -12,10 +12,12 @@ import {
   putChunk,
   queueItem,
   saveRecording,
+  noteHeard,
 } from "@/lib/outbox";
 import { useLiveWords } from "@/lib/stt/use-live-words";
 import RecordingSheet, { CoverChips, HeardBox } from "@/app/recording-sheet";
 import { extFor, REC_MIME } from "./card-kit";
+import { hearOnDevice, onDeviceSpeechAvailable, type Heard } from "@/lib/native/on-device-speech";
 import UndoDictation from "./undo-dictation";
 
 type Status = "idle" | "starting" | "recording" | "finishing" | "working";
@@ -92,6 +94,8 @@ export default function Recorder({
   const filedRef = useRef(0);
   const [message, setMessage] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<string | null>(null);
+  // TRIAL: what the phone's own speech recognition heard — see lib/native/on-device-speech.ts.
+  const [phoneHeard, setPhoneHeard] = useState<Heard | "listening" | null>(null);
   const [findings, setFindings] = useState<Finding[]>([]);
   // The entries this dictation produced, and when the last landed — for the Undo window.
   const [filedEntries, setFiledEntries] = useState<{ ids: string[]; at: number }>({ ids: [], at: 0 });
@@ -209,6 +213,7 @@ export default function Recorder({
     setMode(null);
     setMessage(null);
     setTranscript(null);
+    setPhoneHeard(null);
     setFindings([]);
     filedRef.current = 0;
     setSeconds(0);
@@ -431,6 +436,17 @@ export default function Recorder({
       return;
     }
 
+    // TRIAL: the phone writes down what it heard, signal or not, so the two can be compared.
+    // Shown, and kept beside the recording while it waits; never filed, never sent.
+    if (onDeviceSpeechAvailable()) {
+      setPhoneHeard("listening");
+      void hearOnDevice(blob, extFor(mimeType)).then((heard) => {
+        // Unless a newer recording has started meanwhile: its panel is not this one's.
+        if (recIdRef.current === id) setPhoneHeard(heard);
+        if ("text" in heard && heard.text) void noteHeard(id, heard.text);
+      });
+    } else setPhoneHeard(null);
+
     if (!navigator.onLine) {
       setStatus("idle");
       setMessage("No signal — saved on this phone. It will be sent when you are back online.");
@@ -549,6 +565,21 @@ export default function Recorder({
       {!sheetOpen && transcript && (
         <div className="rounded-lg bg-chip/60 px-3 py-2 text-footnote leading-relaxed text-muted">
           {findings.length > 0 ? highlight(transcript, findings.map((f) => f.source_quote)) : <>“{transcript}”</>}
+        </div>
+      )}
+
+      {!sheetOpen && phoneHeard && (
+        <div className="rounded-lg border border-line px-3 py-2 text-footnote leading-relaxed text-muted">
+          <p className="text-caption font-semibold uppercase tracking-[0.03em]">Trial · heard by this phone, not saved</p>
+          <p className="mt-1">
+            {phoneHeard === "listening"
+              ? "Writing down what it heard…"
+              : "error" in phoneHeard
+                ? phoneHeard.error
+                : phoneHeard.text
+                  ? <>“{phoneHeard.text}”</>
+                  : "The phone heard no words in that."}
+          </p>
         </div>
       )}
 

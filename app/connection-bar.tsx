@@ -295,6 +295,7 @@ export default function ConnectionBar({ renderedAt }: { renderedAt: string }) {
                     : online
                       ? "not sent yet."
                       : "saved on this phone, sends when you are back online."}
+                  {item.heard && <span className="mt-0.5 block opacity-90">Trial · this phone heard: “{item.heard}”</span>}
                 </span>
                 <button onClick={() => void send(true)} className="tap font-semibold underline">
                   Try again
