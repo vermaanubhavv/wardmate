@@ -22,6 +22,7 @@ import { type DischargeTemplate } from "@/lib/discharge-templates";
 import { matchDischargeTemplateFor } from "@/lib/specialty/discharge";
 import { hasOperationClock } from "@/lib/specialty/intake";
 import { displayValue } from "@/lib/display-value";
+import { ruleClinicalCourse, ruleIndication, ruleRelevantInvestigations } from "@/lib/discharge-rules";
 
 /**
  * Compile a PROPOSED discharge draft from what is already on the record.
@@ -32,8 +33,9 @@ import { displayValue } from "@/lib/display-value";
  *
  * The two rules the whole app follows still hold here:
  *   - Nothing is invented. A section the record cannot fill is returned empty, not guessed.
- *     The two AI sections (Clinical Course, Relevant Investigations) are ALWAYS returned empty —
- *     they are generated on demand by lib/discharge-ai.ts, never compiled.
+ *     The sections the model can write (Indication, Clinical Course, Relevant Investigations)
+ *     are drafted by fixed rules from the same record (lib/discharge-rules.ts), so the summary
+ *     needs no signal and no model. lib/discharge-ai.ts rewrites them only when asked.
  *   - Absence is shown. An empty section still appears in the workspace and on the printed
  *     summary, with a blank to fill, so what is missing is visible before the summary is signed.
  *
@@ -534,7 +536,34 @@ export function compileDischargeDraft(
   // bedside procedure (before #133), and that is not a post-op discharge.
   if (patient.surgery_date && hasOperationClock(context.pack)) {
     const items = drafted.redFlags.items.length > 0 ? drafted.redFlags.items : [...RED_FLAG_SUGGESTIONS];
-    return { ...drafted, redFlags: { items, included: true } };
+    return withRuleDrafts({ ...drafted, redFlags: { items, included: true } }, context);
   }
-  return drafted;
+  return withRuleDrafts(drafted, context);
+}
+
+/**
+ * Fill whichever of the three model-written sections is still empty from the record, by rule.
+ * Last, so a one-off's template wording is never displaced. Unapproved like any draft: the
+ * checks still make the resident read the Clinical Course before finalising.
+ */
+function withRuleDrafts(draft: DischargeDraft, context: DischargeContext): DischargeDraft {
+  const next = { ...draft };
+  if (!draft.indicationForAdmission.text.trim()) {
+    const text = ruleIndication(context, draft);
+    if (text) next.indicationForAdmission = { text, source: "compiled" };
+  }
+  if (!draft.clinicalCourse.text.trim()) {
+    const course = ruleClinicalCourse(context, draft);
+    if (course.text) next.clinicalCourse = { ...course, source: "compiled" };
+  }
+  if (draft.relevantInvestigations.items.length === 0) {
+    const items = ruleRelevantInvestigations(context).map((it) => ({
+      ...it,
+      // The same id on every compile, so a tick or an edit lands on the same line.
+      id: `rule-${it.sourceObservationIds[0]}`,
+      source: "compiled" as const,
+    }));
+    if (items.length > 0) next.relevantInvestigations = { items, approvedAt: null, approvedBy: null };
+  }
+  return next;
 }

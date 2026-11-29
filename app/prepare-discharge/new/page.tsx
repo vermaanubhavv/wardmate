@@ -33,7 +33,6 @@ export default async function OneOffPage() {
         checkContext={checkContext}
         wardId={ward?.id ?? ""}
         formularyAvailable={false}
-        aiReady={false}
         finalCheck={null}
         profile={dischargeProfileFor(pack)}
         templateIndex={dischargeTemplateIndexFor(pack)}

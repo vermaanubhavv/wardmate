@@ -28,7 +28,6 @@ export default async function DischargeWorkspacePage({ params }: { params: Promi
   // Enough on the record for the AI to write something worth reviewing. Below this, the
   // workspace shows the manual "Generate" buttons instead of auto-compiling — a near-empty
   // record would only produce a near-empty draft, and the API call would be wasted.
-  const aiReady = context.observations.length >= 4;
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-1 flex-col">
@@ -45,7 +44,6 @@ export default async function DischargeWorkspacePage({ params }: { params: Promi
         checkContext={checkContext}
         wardId={context.wardId}
         formularyAvailable={context.formularySize > 0}
-        aiReady={aiReady}
         profile={dischargeProfileFor(context.pack)}
         finalCheck={(context.row?.final_check as { fixes: FinalFix[]; questions: string[] } | null) ?? null}
       />

@@ -85,7 +85,7 @@ ok("primary diagnosis compiled from the record", draft.diagnoses.some((d) => d.c
 ok("procedure compiled with its date", draft.procedures[0]?.name === "Laparoscopic cholecystectomy" && draft.procedures[0]?.date === "2026-08-28");
 ok("medication carried through with duration", draft.medications[0]?.duration?.includes("5") ?? false, JSON.stringify(draft.medications[0]));
 ok("patient action seeded from the follow-up plan", draft.patientActions.some((a) => /OPD/i.test(a)));
-ok("clinical course starts empty (AI only)", draft.clinicalCourse.text === "");
+ok("clinical course is drafted from the record by rule, unapproved", /^Admitted on 26 Aug\./.test(draft.clinicalCourse.text) && draft.clinicalCourse.source === "compiled" && !draft.clinicalCourse.approvedAt, draft.clinicalCourse.text);
 ok("authentication pre-filled from the profile", draft.authentication.doctorName === "Dr Test");
 ok("condition drain var read as removed", draft.conditionAtDischarge.vars.drain === true);
 
@@ -93,7 +93,8 @@ const checkCtx = { activeMedicationCount: 1, followUpInOpenTasks: true, drainInS
 
 // runDischargeChecks — fresh draft
 const fresh = runDischargeChecks(draft, checkCtx);
-ok("blocks: clinical course missing", fresh.blocking.some((c) => c.id === "course-missing"));
+ok("blocks: the rule-drafted clinical course until it is approved", fresh.blocking.some((c) => c.id === "course-unapproved"));
+ok("blocks: clinical course missing when nothing is on the record", runDischargeChecks(compileDischargeDraft({ ...context, observations: [], procedure: null, patient: { ...context.patient, procedure_text: null, surgery_date: null, template_family: null } }), checkCtx).blocking.some((c) => c.id === "course-missing"));
 ok("blocks: condition incomplete", fresh.blocking.some((c) => c.id === "condition-incomplete"));
 ok("does NOT block on primary diagnosis (it compiled one)", !fresh.blocking.some((c) => c.id === "primary-diagnosis-missing"));
 
@@ -144,7 +145,7 @@ ok("a hernia repair seeds NO histopathology row (nothing routinely sent)", herni
 // seeds its advice + red-flag cards, switched on.
 const wardSeeded = compileDischargeDraft(context);
 ok("ward patient: template seeds advice, switched on", wardSeeded.advice.items.length > 0 && wardSeeded.advice.included === true);
-ok("ward patient: template does NOT seed the clinical course", wardSeeded.clinicalCourse.text === "");
+ok("ward patient: the clinical course comes from the record, not the template", wardSeeded.clinicalCourse.source === "compiled" && !/\[/.test(wardSeeded.clinicalCourse.text));
 ok("ward patient: template does NOT overwrite compiled medications", wardSeeded.medications.length === 1 && /amoxicillin/i.test(wardSeeded.medications[0].generic));
 
 // Traceability — compiled rows carry the observation they rest on, and an unconfirmed one blocks

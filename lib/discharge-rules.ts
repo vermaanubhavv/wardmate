@@ -73,8 +73,9 @@ export type RuleClinicalCourse = { text: string; uncertainPoints: string[] };
 
 /**
  * A dated outline, one paragraph per step: admission, diagnosis, each operation, each day that
- * has something recorded, condition at discharge. A step with nothing recorded is left out —
- * the check for an empty Clinical Course still stands (lib/discharge-checks.ts).
+ * has something recorded, condition at discharge. A step with nothing recorded is left out, and
+ * with no operation and no progress note at all the section stays empty — the check for an
+ * empty Clinical Course still stands (lib/discharge-checks.ts).
  */
 export function ruleClinicalCourse(context: DischargeContext, draft: DischargeDraft): RuleClinicalCourse {
   const { patient } = context;
@@ -122,6 +123,10 @@ export function ruleClinicalCourse(context: DischargeContext, draft: DischargeDr
       if (o.conflict_note?.trim()) uncertainPoints.push(o.conflict_note.trim());
     }
   }
+
+  // Nothing happened on the record: an admission date alone is not a course, and an empty
+  // section is what the checks and the printed blank are for.
+  if (byDay.size === 0 && !draft.procedures.some((p) => p.name.trim())) return { text: "", uncertainPoints: [] };
 
   const condition = buildConditionProse(draft.conditionAtDischarge.vars);
   if (condition) out.push(`At discharge: ${condition}`);

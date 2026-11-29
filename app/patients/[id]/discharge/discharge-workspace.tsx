@@ -177,7 +177,6 @@ export default function DischargeWorkspace({
   checkContext,
   wardId,
   formularyAvailable,
-  aiReady,
   finalCheck,
   profile,
   oneOff = false,
@@ -189,7 +188,6 @@ export default function DischargeWorkspace({
   checkContext: DischargeCheckContext;
   wardId: string;
   formularyAvailable: boolean;
-  aiReady: boolean;
   /** Sonnet's proofread from the last finalise — lib/final-check.ts. */
   finalCheck: { fixes: FinalFix[]; questions: string[] } | null;
   /** What this unit's specialty offers — lib/specialty/discharge.ts. */
@@ -326,72 +324,6 @@ export default function DischargeWorkspace({
 
   const finalised = draft.status === "finalised";
   const readOnly = finalised;
-
-  // Auto-compile the AI sections the moment the workspace opens, so the resident lands on
-  // content to READ rather than empty fields with a button (protocol section 20:
-  // AI Compilation -> Resident Review). Runs once, only on a fresh draft with enough on the
-  // record; each section is written but stays unapproved, so nothing reaches a finalised
-  // summary without the resident's sign-off. If the AI is unavailable, the manual "Generate"
-  // buttons are still there.
-  //
-  // One request per missing section, in parallel, so each card fills the moment its own draft
-  // lands — the short Indication no longer waits on the long Clinical Course.
-  type AutoSection = "clinical_course" | "indication" | "investigations";
-  const [autoGen, setAutoGen] = useState<Set<AutoSection>>(() => {
-    const needs = new Set<AutoSection>();
-    if (finalised || !aiReady) return needs;
-    if (!initialDraft.clinicalCourse.text.trim() && !initialDraft.clinicalCourse.generatedAt) needs.add("clinical_course");
-    if (!initialDraft.indicationForAdmission.text.trim() && !initialDraft.indicationForAdmission.generatedAt) needs.add("indication");
-    if (initialDraft.relevantInvestigations.items.length === 0 && !initialDraft.relevantInvestigations.generatedAt) {
-      needs.add("investigations");
-    }
-    return needs;
-  });
-  const autoGenStarted = useRef(false);
-  useEffect(() => {
-    if (autoGenStarted.current) return;
-    autoGenStarted.current = true;
-    // Only drop the AI draft in where the resident has not started that section themselves
-    // while it was compiling.
-    const apply = (section: AutoSection, value: unknown) => {
-      const v = value as DischargeDraft[keyof DischargeDraft] & { text?: string; items?: unknown[] };
-      if (!v) return;
-      setDraft((d) =>
-        section === "clinical_course"
-          ? d.clinicalCourse.text.trim() ? d : { ...d, clinicalCourse: v as DischargeDraft["clinicalCourse"] }
-          : section === "indication"
-            ? d.indicationForAdmission.text.trim() || !v.text?.trim()
-              ? d
-              : { ...d, indicationForAdmission: v as DischargeDraft["indicationForAdmission"] }
-            : d.relevantInvestigations.items.length > 0 || v.items?.length === 0
-              ? d
-              : { ...d, relevantInvestigations: v as DischargeDraft["relevantInvestigations"] }
-      );
-    };
-    const done = (sections: AutoSection[]) =>
-      setAutoGen((s) => new Set([...s].filter((x) => !sections.includes(x))));
-    const draftOne = async (section: AutoSection) => {
-      const stop = startWait(`discharge_draft_${section}`);
-      let ok = false;
-      try {
-        const res = await fetch(`/api/patients/${patientId}/discharge/generate`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ section }),
-        });
-        const data = await res.json();
-        ok = res.ok;
-        if (res.ok) apply(section, data.section);
-      } catch {
-        // No signal — the resident falls back to the manual buttons.
-      }
-      stop(ok);
-      done([section]);
-    };
-
-    // Drafted only now, on opening the workspace, from the whole stay as it stands.
-    autoGen.forEach((s) => void draftOne(s));
-  }, [autoGen, patientId]);
 
   const liveCheckContext = oneOff ? oneOffCheckContext : checkContext;
   const checks = useMemo(() => runDischargeChecks(draft, liveCheckContext), [draft, liveCheckContext]);
@@ -757,17 +689,14 @@ export default function DischargeWorkspace({
         );
 
       case "indication": {
-        const drafting = autoGen.has("indication") && !draft.indicationForAdmission.text.trim();
         return (
           <>
             <p className="text-caption leading-[1.45] text-muted">
-              Why admission was needed — not a repeat of the diagnosis.{oneOff ? "" : " The AI drafts it from the record; you approve."}
+              Why admission was needed — not a repeat of the diagnosis.{oneOff ? "" : " Drafted from the recorded complaint and operation; you approve."}
             </p>
-            {oneOff ? null : drafting ? (
-              <p className="text-footnote text-accent">Drafting from the record…</p>
-            ) : (
+            {oneOff ? null : (
               <button type="button" disabled={readOnly || generating === "indication"} onClick={() => generate("indication")} className={genBtn}>
-                {generating === "indication" ? "Generating…" : draft.indicationForAdmission.text ? "Redraft with AI" : "Generate with AI"}
+                {generating === "indication" ? "Generating…" : draft.indicationForAdmission.text ? "Rewrite with AI" : "Generate with AI"}
               </button>
             )}
             <Area value={draft.indicationForAdmission.text} onChange={editIndication} rows={3} placeholder="Patient admitted with … requiring …" />
@@ -899,27 +828,26 @@ export default function DischargeWorkspace({
         );
 
       case "clinicalCourse": {
-        const drafting = autoGen.has("clinical_course") && !draft.clinicalCourse.text.trim();
         return (
           <>
             <p className="text-caption leading-[1.45] text-muted">
-              Mandatory.{oneOff ? " Write the stay, then approve." : " The AI synthesises it from the whole record; read it against the rounds, edit, then approve."}
+              Mandatory.{oneOff ? " Write the stay, then approve." : " Built line by line from what was recorded; read it against the rounds, edit, then approve."}
             </p>
-            {oneOff ? null : drafting ? (
-              <p className="text-footnote text-accent">Synthesising the admission from the record…</p>
-            ) : (
+            {oneOff ? null : (
               <button
                 type="button"
                 disabled={readOnly || generating === "clinical_course"}
                 onClick={() => generate("clinical_course")}
                 className={genBtn}
               >
-                {generating === "clinical_course" ? "Generating…" : draft.clinicalCourse.text ? "Regenerate with AI" : "Generate with AI"}
+                {generating === "clinical_course" ? "Generating…" : draft.clinicalCourse.text ? "Rewrite with AI" : "Generate with AI"}
               </button>
             )}
             {draft.clinicalCourse.uncertainPoints.length > 0 && (
               <div className="rounded-[10px] bg-warn-bg p-2.5 text-footnote text-warn-fg">
-                <p className="font-medium">The AI could not resolve these — check them:</p>
+                <p className="font-medium">
+                  {draft.clinicalCourse.source === "ai" ? "The AI could not resolve these — check them:" : "Check these:"}
+                </p>
                 <ul className="mt-1 list-disc pl-4">
                   {draft.clinicalCourse.uncertainPoints.map((u, i) => (
                     <li key={i}>{u}</li>
@@ -933,15 +861,12 @@ export default function DischargeWorkspace({
       }
 
       case "relevantInvestigations": {
-        const drafting = autoGen.has("investigations") && draft.relevantInvestigations.items.length === 0;
         return (
           <>
             <p className="text-caption leading-[1.45] text-muted">
-              The short, meaningful results — not whole panels.{oneOff ? "" : " The AI proposes from what was recorded; keep the ones that matter."}
+              The short, meaningful results — not whole panels.{oneOff ? "" : " Each test's first and latest result; untick what does not matter."}
             </p>
-            {oneOff ? null : drafting ? (
-              <p className="text-footnote text-accent">Picking out the results that mattered…</p>
-            ) : (
+            {oneOff ? null : (
               <button
                 type="button"
                 disabled={readOnly || generating === "investigations"}
