@@ -43,8 +43,8 @@ import { displayValue } from "@/lib/display-value";
 // Matched on the LABEL the extractor gave an observation — for a photographed OT note that
 // comes from the headings on the page itself (see the OPERATION_SECTIONS list in the
 // prepare-discharge store route).
-const OPERATIVE_LABEL = /\b(operative|operation|finding|procedure|intra[- ]?op)\b/i;
-const POST_OP_LABEL = /\bpost[- ]?op(erative)?\b/i;
+export const OPERATIVE_LABEL = /\b(operative|operation|finding|procedure|intra[- ]?op)\b/i;
+export const POST_OP_LABEL = /\bpost[- ]?op(erative)?\b/i;
 const ANAESTHESIA_LABEL = /\b(an(a)?esthesia|an(a)?esthetic|\bga\b|spinal|epidural|\bla\b|local)\b/i;
 /** The pathology / HPE report is prose, not a number, so it is matched by label like radiology. */
 export const PATHOLOGY_LABEL = /\b(hpe|histopath\w*|biopsy|specimen)\b/i;

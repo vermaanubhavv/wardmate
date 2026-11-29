@@ -27,3 +27,5 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - IV Fluid and Electrolyte Correction (the Learn shelf digest of Pandya's fluid-therapy text,
   which chapters the source edition actually carries, how to add a topic):
   `docs/iv-fluid-electrolyte-correction.md`.
+- Offline discharge (rule-built drafts with no model, several summaries per patient, compile on
+  the phone; built on its own branch): `docs/offline-discharge.md`.
