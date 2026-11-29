@@ -35,21 +35,26 @@ never something the summary depends on.
 
 ## Steps
 
-1. **Rule-built drafts — written, not yet wired in.** `lib/discharge-rules.ts` drafts the three
-   sections the model writes today (Indication, Clinical Course, Relevant Investigations).
+1. **Rule-built drafts — done.** `lib/discharge-rules.ts` drafts the three sections the model
+   used to write (Indication, Clinical Course, Relevant Investigations).
    Tests: `lib/__tests__/discharge-rules.test.ts`.
-2. **Make the rule draft the default.** The workspace stops calling
-   `/api/patients/[id]/discharge/generate` on open; the compiler fills the three sections from
-   step 1. "Rewrite with AI" becomes a button, gated on signal (and later on the paid plan).
-3. **Several summaries per patient.** `discharge_summaries` holds one row per patient today; an
-   additive patch gives a row its author and start time and lets a patient have more than one.
-   Then the list on the Discharge tab.
+2. **The rule draft is the default — done.** `compileDischargeDraft` fills the three sections;
+   opening the workspace calls no model. "Rewrite with AI" is a button on each card (not yet
+   gated on a paid plan). Still automatic and still AI: the proofread when the print sheet
+   opens (`proofreadDischarge`); with no signal it changes nothing.
+3. **Several summaries per patient — done, not yet run against a database.** Patch `0121`
+   replaces one-row-per-patient with one row per (patient, author). `pickSummary`
+   (`lib/discharge-data.ts`) decides which row a screen or a save means: a named row (`?s=<id>`),
+   the doctor's own (`?s=mine`), or by default their own if they have one, else the latest.
+   The Discharge tab lists every summary (`/api/patients/[id]/discharge/summaries`,
+   `listDischargeSummaries`). A doctor can discard only their own.
 4. **Compile on the phone.** Keep each ward patient's observations in IndexedDB beside the
    outbox (`lib/outbox.ts`), run `compileDischargeDraft` and `runDischargeChecks` in the
    browser, and keep the template data out of the first load (see
    `lib/discharge-template-match.ts` for why that matters).
 5. **Save on the phone, send later.** Discharge edits join the outbox, each tied to its own
-   summary row so two phones never write the same one.
+   summary row so two phones never write the same one. A summary that exists only on a phone
+   joins the Discharge tab's list.
 6. **Report photos queue** until there is signal.
 
 ## Where the rules come from

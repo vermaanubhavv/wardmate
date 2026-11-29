@@ -173,6 +173,7 @@ function Sources({ ids, sources, patientId }: { ids?: string[]; sources?: Discha
 
 export default function DischargeWorkspace({
   patientId,
+  summary,
   initialDraft,
   checkContext,
   wardId,
@@ -184,6 +185,8 @@ export default function DischargeWorkspace({
 }: {
   /** "" in one-off mode. */
   patientId: string;
+  /** Which of the patient's summaries this is: a row id, or "mine" before the first save. */
+  summary?: string;
   initialDraft: DischargeDraft;
   checkContext: DischargeCheckContext;
   wardId: string;
@@ -286,7 +289,7 @@ export default function DischargeWorkspace({
     setSaveState("saving");
     let ok = true;
     for (const section of sections) {
-      const result = await saveDischargeSection(patientId, section, sectionValue(draftRef.current, section), revalidate);
+      const result = await saveDischargeSection(patientId, section, sectionValue(draftRef.current, section), revalidate, summary);
       if (result.ok) {
         if (!revalidate) savedQuietly.current = true;
         setDirty((s) => {
@@ -402,7 +405,7 @@ export default function DischargeWorkspace({
       const res = await fetch(`/api/patients/${patientId}/discharge/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ section }),
+        body: JSON.stringify({ section, summary }),
       });
       const data = await res.json();
       stop(res.ok);
@@ -468,7 +471,7 @@ export default function DischargeWorkspace({
 
     void (async () => {
       await flushSaves(); // the edited text must be stored before it is approved
-      const result = await approveDischargeSectionAction(patientId, section);
+      const result = await approveDischargeSectionAction(patientId, section, summary);
       if (!result.ok) {
         setMessage(result.error ?? "Could not approve — try again.");
         // roll the badge back
@@ -490,7 +493,7 @@ export default function DischargeWorkspace({
         stop(false);
         return setIsFinalising(false);
       }
-      const result = await finaliseDischargeAction(patientId);
+      const result = await finaliseDischargeAction(patientId, summary);
       stop(result.ok);
       if (!result.ok) {
         setIsFinalising(false);
@@ -503,7 +506,7 @@ export default function DischargeWorkspace({
         return;
       }
       // Straight to the finished summary — finalise and print are one motion.
-      router.push(`/patients/${patientId}/discharge/print`);
+      router.push(`/patients/${patientId}/discharge/print${summary ? `?s=${summary}` : ""}`);
     });
   }
 
@@ -531,7 +534,7 @@ export default function DischargeWorkspace({
   function reopen() {
     setDraft((d) => ({ ...d, status: "draft" }));
     void (async () => {
-      const result = await reopenDischargeAction(patientId);
+      const result = await reopenDischargeAction(patientId, summary);
       if (!result.ok) {
         setMessage(result.error ?? "Could not reopen.");
         setDraft((d) => ({ ...d, status: "finalised" }));
@@ -542,7 +545,7 @@ export default function DischargeWorkspace({
   function reset() {
     setAskReset(false);
     startTransition(async () => {
-      const result = await resetDischargeAction(patientId);
+      const result = await resetDischargeAction(patientId, summary);
       if (!result.ok) return setMessage(result.error ?? "Could not reset.");
       // A full reload so every section re-reads the freshly compiled draft.
       window.location.reload();
@@ -1053,7 +1056,7 @@ export default function DischargeWorkspace({
                       ? (draft.notRecorded ?? []).filter((x) => x !== "medications")
                       : [...(draft.notRecorded ?? []), "medications" as DischargeSectionId];
                     setDraft((d) => ({ ...d, notRecorded: next }));
-                    void setDischargeNotRecordedAction(patientId, next).then((r) => {
+                    void setDischargeNotRecordedAction(patientId, next, summary).then((r) => {
                       if (!r.ok) setMessage(r.error ?? "Could not save the mark.");
                     });
                   }}
@@ -1320,7 +1323,7 @@ export default function DischargeWorkspace({
 
   const finaliseButton = finalised ? (
     <Link
-      href={`/patients/${patientId}/discharge/print`}
+      href={`/patients/${patientId}/discharge/print${summary ? `?s=${summary}` : ""}`}
       className="flex-1 rounded-[12px] bg-accent px-4 py-3 text-center text-callout font-semibold text-accent-ink"
     >
       Print / download
@@ -1638,7 +1641,7 @@ export default function DischargeWorkspace({
       {bar(
         finaliseButton,
         oneOff ? null : (
-          <Link href={`/patients/${patientId}/discharge/print`} className={secondaryBtn}>
+          <Link href={`/patients/${patientId}/discharge/print${summary ? `?s=${summary}` : ""}`} className={secondaryBtn}>
             Preview
           </Link>
         )

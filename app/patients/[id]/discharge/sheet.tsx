@@ -32,7 +32,7 @@ function SectionHeading({
   if (!editBase) return <p className="mt-3 font-bold underline">{children}</p>;
   return (
     <Link
-      href={`${editBase}?section=${section}`}
+      href={`${editBase}${editBase.includes("?") ? "&" : "?"}section=${section}`}
       className="mt-3 flex items-baseline justify-between font-bold underline decoration-dotted print:no-underline"
     >
       <span>{children}</span>

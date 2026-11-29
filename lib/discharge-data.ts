@@ -61,7 +61,27 @@ export type DischargeRow = {
   /** Section ids marked "nothing to list" — patch 0113. */
   not_recorded: unknown;
   updated_at: string | null;
+  /** Whose summary this is — the doctor who started it. Null on rows older than authorship. */
+  created_by: string | null;
+  created_at: string | null;
 };
+
+/** Which of a patient's summaries is meant: a row id, MINE (the signed-in doctor's own, which
+ *  may not exist yet), or nothing — the doctor's own if they have one, else the one most
+ *  recently worked on, which is what "the discharge summary" meant when there was only one. */
+export const MINE = "mine";
+
+/** `rows` newest-worked-on first. */
+export function pickSummary<T extends { id: string; created_by: string | null }>(
+  rows: T[],
+  userId: string | null | undefined,
+  summary: string | null | undefined
+): T | null {
+  const mine = rows.find((r) => userId && r.created_by === userId) ?? null;
+  if (summary === MINE) return mine;
+  if (summary) return rows.find((r) => r.id === summary) ?? null;
+  return mine ?? rows[0] ?? null;
+}
 
 type DischargeDoctor = {
   display_name: string | null;
@@ -97,8 +117,11 @@ export type DischargeContext = {
   formularyMappings: Map<string, string>;
   /** 0 when this ward has never imported its hospital formulary. */
   formularySize: number;
-  /** The stored discharge_summaries row, or null when nothing has been saved yet. */
+  /** The stored discharge_summaries row being worked on, or null when nothing has been saved
+   *  yet (see pickSummary). */
   row: DischargeRow | null;
+  /** Every summary started for this patient, newest-worked-on first — one per doctor. */
+  rows: DischargeRow[];
   /** Nobody has worked on the stored AI draft and the record has grown since it was written
    *  (aiDraftIsStale) — its AI sections are dropped and drafted again from the whole stay. */
   aiDraftStale: boolean;
@@ -108,7 +131,7 @@ export type DischargeContext = {
 };
 
 const DISCHARGE_ROW_COLUMNS =
-  "id, status, finalised_at, indication_for_admission, encounter, diagnoses, procedures, clinical_course, relevant_investigations, histopathology, medications, condition_at_discharge, primary_care_actions, patient_actions, advice, red_flags, authentication, final_check, not_recorded, updated_at";
+  "id, status, finalised_at, indication_for_admission, encounter, diagnoses, procedures, clinical_course, relevant_investigations, histopathology, medications, condition_at_discharge, primary_care_actions, patient_actions, advice, red_flags, authentication, final_check, not_recorded, updated_at, created_by, created_at";
 
 /**
  * An AI draft only ever reflects the record at the moment it was written. A clinical history or
@@ -126,8 +149,12 @@ export function aiDraftIsStale(
   return observations.some((o) => Date.parse(o.recorded_at) > written);
 }
 
-export async function getDischargeContext(patientId: string): Promise<DischargeContext | null> {
+export async function getDischargeContext(
+  patientId: string,
+  summary?: string | null
+): Promise<DischargeContext | null> {
   const supabase = await createClient();
+  const user = await getUser();
 
   const { data: patient } = await supabase
     .from("current_patients")
@@ -148,9 +175,9 @@ export async function getDischargeContext(patientId: string): Promise<DischargeC
     formularyMappings,
     formularySize,
     wardFormats,
-    { data: dischargeRow },
+    { data: dischargeRows },
     isEsicFaridabad,
-    { data: dischargeWork },
+    { data: dischargeWorks },
     consultantStored,
     specialtyStored,
   ] = await Promise.all([
@@ -164,16 +191,16 @@ export async function getDischargeContext(patientId: string): Promise<DischargeC
     // The unit's own operations — an orthopaedic unit's "ORIF" is not in surgery's list.
     getWardSpecialtyStored(patient.ward_id).then(getProcedureLabels),
     supabase.from("wards").select("name, letterhead").eq("id", patient.ward_id).maybeSingle(),
-    getUser().then((u) => supabase.from("profiles").select("display_name, designation, department").eq("id", u?.id ?? "").maybeSingle()),
+    supabase.from("profiles").select("display_name, designation, department").eq("id", user?.id ?? "").maybeSingle(),
     getTemplateForPatient(patient),
     getFormularyMappings(patient.ward_id),
     getFormularySize(patient.ward_id),
     getWardFormats(patient.ward_id),
-    supabase.from("discharge_summaries").select(DISCHARGE_ROW_COLUMNS).eq("patient_id", patientId).maybeSingle(),
+    supabase.from("discharge_summaries").select(DISCHARGE_ROW_COLUMNS).eq("patient_id", patientId).order("updated_at", { ascending: false }),
     getWardIsEsicFaridabad(patient.ward_id),
     // Read on its own, as the patient page does: if it fails, the draft is treated as worked
     // on and left exactly as stored.
-    supabase.from("discharge_summaries").select("discharge_worked_on").eq("patient_id", patientId).maybeSingle(),
+    supabase.from("discharge_summaries").select("id, discharge_worked_on").eq("patient_id", patientId),
     // Need only the ward id, so they ride in the batch rather than two trips after it.
     getWardConsultantStored(patient.ward_id),
     getWardSpecialtyStored(patient.ward_id),
@@ -203,6 +230,9 @@ export async function getDischargeContext(patientId: string): Promise<DischargeC
     .flatMap((e) => e.observations)
     .filter((o) => !isIdentifierLabel(o.label)) as Observation[];
 
+  const rows = (dischargeRows ?? []) as unknown as DischargeRow[];
+  const row = pickSummary(rows, user?.id, summary);
+
   return {
     patient: patient as DischargePatient,
     wardId: patient.ward_id as string,
@@ -226,10 +256,12 @@ export async function getDischargeContext(patientId: string): Promise<DischargeC
     medications,
     formularyMappings,
     formularySize,
-    row: (dischargeRow as DischargeRow | null) ?? null,
+    row,
+    rows,
     aiDraftStale: aiDraftIsStale(
-      (dischargeRow as DischargeRow | null)?.updated_at,
-      (dischargeWork as { discharge_worked_on?: boolean } | null)?.discharge_worked_on,
+      row?.updated_at,
+      ((dischargeWorks ?? []) as { id: string; discharge_worked_on?: boolean }[]).find((w) => w.id === row?.id)
+        ?.discharge_worked_on,
       observations
     ),
   };

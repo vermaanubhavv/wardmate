@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { getDischargeContext } from "@/lib/discharge-data";
+import { getDischargeContext, MINE } from "@/lib/discharge-data";
 import { mergeDischargeDraft } from "@/lib/discharge-store";
 import { buildCheckContext } from "@/lib/discharge-checks";
 import { stripPatientHonorific } from "@/lib/patients";
@@ -13,21 +13,25 @@ import { BackBar } from "@/app/screen-header";
  * discharge summary (protocol v1.0).
  *
  * Every section arrives COMPILED from the record (lib/discharge-compile.ts) unless the resident
- * has already saved an edited version. The two AI sections — Clinical Course and Relevant
- * Investigations — are generated on demand and must be approved before the summary can be
- * finalised. Nothing here is written by the app without the resident's sign-off.
+ * has already saved an edited version, including the Clinical Course and Relevant
+ * Investigations, which are drafted by rule (lib/discharge-rules.ts) and must be approved
+ * before the summary can be finalised. `?s=` names which of the patient's summaries this is —
+ * one per doctor (lib/discharge-data.ts pickSummary).
  */
-export default async function DischargeWorkspacePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function DischargeWorkspacePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ s?: string }>;
+}) {
   const { id } = await params;
-  const context = await getDischargeContext(id);
+  const context = await getDischargeContext(id, (await searchParams).s);
   if (!context) notFound();
 
   const draft = mergeDischargeDraft(context);
   const checkContext = buildCheckContext(context);
 
-  // Enough on the record for the AI to write something worth reviewing. Below this, the
-  // workspace shows the manual "Generate" buttons instead of auto-compiling — a near-empty
-  // record would only produce a near-empty draft, and the API call would be wasted.
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-1 flex-col">
@@ -40,6 +44,7 @@ export default async function DischargeWorkspacePage({ params }: { params: Promi
 
       <DischargeWorkspace
         patientId={id}
+        summary={context.row?.id ?? MINE}
         initialDraft={draft}
         checkContext={checkContext}
         wardId={context.wardId}

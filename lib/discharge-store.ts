@@ -1,9 +1,9 @@
 import { createClient } from "@/lib/supabase/server";
 import { getUser } from "@/lib/auth";
-import { getDischargeContext, type DischargeContext, type DischargeRow } from "@/lib/discharge-data";
+import { getDischargeContext, MINE, pickSummary, type DischargeContext, type DischargeRow } from "@/lib/discharge-data";
 import { compileDischargeDraft } from "@/lib/discharge-compile";
 import { runDischargeChecks, buildCheckContext, type DischargeCheck } from "@/lib/discharge-checks";
-import type { DischargeDraft, DischargeSectionId, Procedure } from "@/lib/discharge-entities";
+import { DISCHARGE_SECTIONS, type DischargeDraft, type DischargeSectionId, type Procedure } from "@/lib/discharge-entities";
 import { finalCheck, polishProse, type FinalFix } from "@/lib/final-check";
 import { checkDates } from "@/lib/date-check-ai";
 import { dateAnchors } from "@/lib/date-check";
@@ -72,11 +72,62 @@ async function wardIdFor(patientId: string): Promise<string | null> {
   return (data?.ward_id as string | undefined) ?? null;
 }
 
-/** Write one section. Creates the row on first save. */
+export type SummaryListItem = {
+  id: string;
+  /** The doctor who started it; null on a row older than authorship. */
+  authorId: string | null;
+  startedAt: string | null;
+  finalisedAt: string | null;
+  /** What Finalise still waits on, as section titles. Empty: finalised, or ready to be. */
+  needs: string[];
+};
+
+/**
+ * Every summary started for this patient, with what each still needs — the list on the
+ * patient's Discharge tab. The needs are the same blocking checks the workspace shows, run on
+ * each stored summary over the record as it stands now.
+ */
+export function listDischargeSummaries(context: DischargeContext): SummaryListItem[] {
+  const checkContext = buildCheckContext(context);
+  return context.rows.map((row) => {
+    const draft = mergeDischargeDraft({ ...context, row, aiDraftStale: false });
+    const blocking = row.status === "finalised" ? [] : runDischargeChecks(draft, checkContext).blocking;
+    const titles = blocking.map((c) => DISCHARGE_SECTIONS.find((s) => s.id === c.section)?.title ?? c.section);
+    return {
+      id: row.id,
+      authorId: row.created_by,
+      startedAt: row.created_at,
+      finalisedAt: row.status === "finalised" ? row.finalised_at : null,
+      needs: [...new Set(titles)],
+    };
+  });
+}
+
+/** The summary row a write lands on (pickSummary), or null when it has yet to be created. */
+async function targetRow(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  patientId: string,
+  userId: string,
+  summary: string | null | undefined
+): Promise<{ id: string; status: string; created_by: string | null } | null> {
+  const { data } = await supabase
+    .from("discharge_summaries")
+    .select("id, status, created_by")
+    .eq("patient_id", patientId)
+    .order("updated_at", { ascending: false });
+  return pickSummary(data ?? [], userId, summary);
+}
+
+/** A save aimed at one particular summary that is no longer there must not land on another. */
+const namesARow = (summary: string | null | undefined) => Boolean(summary) && summary !== MINE;
+const GONE = "This summary has been discarded. Go back to the patient and open the one you want.";
+
+/** Write one section. Creates the signed-in doctor's own row on first save. */
 export async function writeDischargeSection(
   patientId: string,
   sectionId: DischargeSectionId,
-  value: unknown
+  value: unknown,
+  summary?: string | null
 ): Promise<{ ok: boolean; error?: string }> {
   const supabase = await createClient();
   const user = await getUser();
@@ -85,11 +136,8 @@ export async function writeDischargeSection(
   const { column } = SECTION_COLUMN[sectionId];
   const now = new Date().toISOString();
 
-  const { data: existing } = await supabase
-    .from("discharge_summaries")
-    .select("id, status")
-    .eq("patient_id", patientId)
-    .maybeSingle();
+  const existing = await targetRow(supabase, patientId, user.id, summary);
+  if (!existing && namesARow(summary)) return { ok: false, error: GONE };
 
   if (existing) {
     if (existing.status === "finalised")
@@ -97,7 +145,7 @@ export async function writeDischargeSection(
     const { error } = await supabase
       .from("discharge_summaries")
       .update({ [column]: value, updated_at: now })
-      .eq("patient_id", patientId);
+      .eq("id", existing.id);
     return error ? { ok: false, error: error.message } : { ok: true };
   }
 
@@ -109,13 +157,14 @@ export async function writeDischargeSection(
     created_by: user.id,
     [column]: value,
   });
-  // The workspace drafts its AI sections in parallel, so a sibling write can create the row
-  // between our select and insert (unique patient_id). The row is a fresh draft: just update it.
+  // Two saves can race to create this doctor's row (unique patient + author). The loser finds
+  // the row already there: it is a fresh draft, so just update it.
   if (error?.code === "23505") {
     const { error: upErr } = await supabase
       .from("discharge_summaries")
       .update({ [column]: value, updated_at: now })
-      .eq("patient_id", patientId);
+      .eq("patient_id", patientId)
+      .eq("created_by", user.id);
     return upErr ? { ok: false, error: upErr.message } : { ok: true };
   }
   return error ? { ok: false, error: error.message } : { ok: true };
@@ -124,15 +173,17 @@ export async function writeDischargeSection(
 /** Mark a section as positively having nothing to list, or clear the mark — patch 0113. */
 export async function writeDischargeNotRecorded(
   patientId: string,
-  sections: DischargeSectionId[]
+  sections: DischargeSectionId[],
+  summary?: string | null
 ): Promise<{ ok: boolean; error?: string }> {
   const supabase = await createClient();
   const user = await getUser();
   if (!user) return { ok: false, error: "Not signed in." };
-  const { data: existing } = await supabase.from("discharge_summaries").select("id, status").eq("patient_id", patientId).maybeSingle();
+  const existing = await targetRow(supabase, patientId, user.id, summary);
+  if (!existing && namesARow(summary)) return { ok: false, error: GONE };
   if (existing?.status === "finalised") return { ok: false, error: "This summary is finalised. Reopen it before editing." };
   if (existing) {
-    const { error } = await supabase.from("discharge_summaries").update({ not_recorded: sections, updated_at: new Date().toISOString() }).eq("patient_id", patientId);
+    const { error } = await supabase.from("discharge_summaries").update({ not_recorded: sections, updated_at: new Date().toISOString() }).eq("id", existing.id);
     return error ? { ok: false, error: error.message } : { ok: true };
   }
   const wardId = await wardIdFor(patientId);
@@ -144,30 +195,32 @@ export async function writeDischargeNotRecorded(
 /** Approve an AI section — Clinical Course, Indication, or the Relevant Investigations list. */
 export async function approveDischargeSection(
   patientId: string,
-  sectionId: "clinicalCourse" | "indication" | "relevantInvestigations"
+  sectionId: "clinicalCourse" | "indication" | "relevantInvestigations",
+  summary?: string | null
 ): Promise<{ ok: boolean; error?: string }> {
   const user = await getUser();
   if (!user) return { ok: false, error: "Not signed in." };
 
-  const context = await getDischargeContext(patientId);
+  const context = await getDischargeContext(patientId, summary);
   if (!context) return { ok: false, error: "Patient not found." };
   const draft = mergeDischargeDraft(context);
   const now = new Date().toISOString();
 
   const section = draft[sectionId === "indication" ? "indicationForAdmission" : sectionId];
   if ("text" in section && !section.text.trim()) return { ok: false, error: "Nothing to approve yet." };
-  return writeDischargeSection(patientId, sectionId, { ...section, approvedAt: now, approvedBy: user.id });
+  return writeDischargeSection(patientId, sectionId, { ...section, approvedAt: now, approvedBy: user.id }, summary);
 }
 
 /** Finalise. Runs the completeness checks server-side and refuses while any block remains. */
 export async function finaliseDischargeSummary(
-  patientId: string
+  patientId: string,
+  summary?: string | null
 ): Promise<{ ok: boolean; blocking?: DischargeCheck[]; error?: string }> {
   const supabase = await createClient();
   const user = await getUser();
   if (!user) return { ok: false, error: "Not signed in." };
 
-  const context = await getDischargeContext(patientId);
+  const context = await getDischargeContext(patientId, summary);
   if (!context) return { ok: false, error: "Patient not found." };
   const draft = mergeDischargeDraft(context);
 
@@ -194,7 +247,7 @@ export async function finaliseDischargeSummary(
   };
 
   const { error } = context.row
-    ? await supabase.from("discharge_summaries").update(patch).eq("patient_id", patientId)
+    ? await supabase.from("discharge_summaries").update(patch).eq("id", context.row.id)
     : await supabase
         .from("discharge_summaries")
         .insert({ patient_id: patientId, ward_id: context.wardId, created_by: user.id, ...patch });
@@ -213,10 +266,10 @@ export async function finaliseDischargeSummary(
  * recorded in final_check, not the resident editing. Skipped when nothing has changed since the
  * last proofread. A failed pass changes nothing — lib/final-check.ts.
  */
-export async function proofreadDischarge(patientId: string): Promise<{ changed: boolean }> {
+export async function proofreadDischarge(patientId: string, summary?: string | null): Promise<{ changed: boolean }> {
   const supabase = await createClient();
   const user = await getUser();
-  const context = await getDischargeContext(patientId);
+  const context = await getDischargeContext(patientId, summary);
   if (!user || !context) return { changed: false };
 
   const lastCheck = (context.row?.final_check as { checkedAt?: string } | null)?.checkedAt;
@@ -249,7 +302,7 @@ export async function proofreadDischarge(patientId: string): Promise<{ changed: 
     ),
   };
   const { error } = context.row
-    ? await supabase.from("discharge_summaries").update(patch).eq("patient_id", patientId)
+    ? await supabase.from("discharge_summaries").update(patch).eq("id", context.row.id)
     : await supabase
         .from("discharge_summaries")
         .insert({ patient_id: patientId, ward_id: context.wardId, created_by: user.id, ...patch });
@@ -317,18 +370,35 @@ function withDischargeFields(d: DischargeDraft, f: Record<string, string>): Disc
   };
 }
 
-export async function reopenDischargeSummary(patientId: string): Promise<{ ok: boolean; error?: string }> {
+export async function reopenDischargeSummary(
+  patientId: string,
+  summary?: string | null
+): Promise<{ ok: boolean; error?: string }> {
   const supabase = await createClient();
+  const user = await getUser();
+  if (!user) return { ok: false, error: "Not signed in." };
+  const row = await targetRow(supabase, patientId, user.id, summary);
+  if (!row) return { ok: true };
   const { error } = await supabase
     .from("discharge_summaries")
     .update({ status: "draft", finalised_at: null, finalised_by: null, updated_at: new Date().toISOString() })
-    .eq("patient_id", patientId);
+    .eq("id", row.id);
   return error ? { ok: false, error: error.message } : { ok: true };
 }
 
-/** Reset a draft to a freshly compiled one — deletes the stored row. */
-export async function resetDischargeSummary(patientId: string): Promise<{ ok: boolean; error?: string }> {
+/** Reset a draft to a freshly compiled one — deletes that one stored row, nobody else's. */
+export async function resetDischargeSummary(
+  patientId: string,
+  summary?: string | null
+): Promise<{ ok: boolean; error?: string }> {
   const supabase = await createClient();
-  const { error } = await supabase.from("discharge_summaries").delete().eq("patient_id", patientId);
+  const user = await getUser();
+  if (!user) return { ok: false, error: "Not signed in." };
+  const row = await targetRow(supabase, patientId, user.id, summary);
+  if (!row) return { ok: true };
+  // Both versions are kept until people choose between them, so a doctor discards only their own.
+  if (row.created_by && row.created_by !== user.id)
+    return { ok: false, error: "This summary was started by another doctor. Only they can discard it." };
+  const { error } = await supabase.from("discharge_summaries").delete().eq("id", row.id);
   return error ? { ok: false, error: error.message } : { ok: true };
 }

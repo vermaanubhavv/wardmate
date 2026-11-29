@@ -32,9 +32,10 @@ export async function saveDischargeSection(
   patientId: string,
   sectionId: DischargeSectionId,
   value: unknown,
-  revalidate = true
+  revalidate = true,
+  summary?: string
 ): Promise<{ ok: boolean; error?: string }> {
-  const result = await writeDischargeSection(patientId, sectionId, value);
+  const result = await writeDischargeSection(patientId, sectionId, value, summary);
   if (result.ok && revalidate) revalidatePath(`/patients/${patientId}/discharge`);
   return result;
 }
@@ -42,9 +43,10 @@ export async function saveDischargeSection(
 /** Mark a section as positively having nothing to list (or clear it) — patch 0113. */
 export async function setDischargeNotRecordedAction(
   patientId: string,
-  sections: DischargeSectionId[]
+  sections: DischargeSectionId[],
+  summary?: string
 ): Promise<{ ok: boolean; error?: string }> {
-  return writeDischargeNotRecorded(patientId, sections);
+  return writeDischargeNotRecorded(patientId, sections, summary);
 }
 
 /** The workspace's one revalidation after quiet autosaves — see saveDischargeSection. */
@@ -55,37 +57,39 @@ export async function revalidateDischargeAction(patientId: string): Promise<void
 /** Approve an AI-written section — it cannot be part of a finalised summary until this happens. */
 export async function approveDischargeSectionAction(
   patientId: string,
-  sectionId: "clinicalCourse" | "indication" | "relevantInvestigations"
+  sectionId: "clinicalCourse" | "indication" | "relevantInvestigations",
+  summary?: string
 ): Promise<{ ok: boolean; error?: string }> {
-  const result = await approveDischargeSection(patientId, sectionId);
+  const result = await approveDischargeSection(patientId, sectionId, summary);
   if (result.ok) revalidatePath(`/patients/${patientId}/discharge`);
   return result;
 }
 
 /** Finalise. Refuses — with the blocking list — while any high-priority check is unmet. */
 export async function finaliseDischargeAction(
-  patientId: string
+  patientId: string,
+  summary?: string
 ): Promise<{ ok: boolean; blocking?: DischargeCheck[]; error?: string }> {
-  const result = await finaliseDischargeSummary(patientId);
+  const result = await finaliseDischargeSummary(patientId, summary);
   if (result.ok) revalidatePath(`/patients/${patientId}/discharge`);
   return result;
 }
 
 /** Sonnet's proofread, run when the print sheet opens — lib/discharge-store.ts proofreadDischarge. */
-export async function proofreadDischargeAction(patientId: string): Promise<{ changed: boolean }> {
-  const result = await proofreadDischarge(patientId);
+export async function proofreadDischargeAction(patientId: string, summary?: string): Promise<{ changed: boolean }> {
+  const result = await proofreadDischarge(patientId, summary);
   if (result.changed) revalidatePath(`/patients/${patientId}/discharge`);
   return result;
 }
 
-export async function reopenDischargeAction(patientId: string): Promise<{ ok: boolean; error?: string }> {
-  const result = await reopenDischargeSummary(patientId);
+export async function reopenDischargeAction(patientId: string, summary?: string): Promise<{ ok: boolean; error?: string }> {
+  const result = await reopenDischargeSummary(patientId, summary);
   if (result.ok) revalidatePath(`/patients/${patientId}/discharge`);
   return result;
 }
 
-export async function resetDischargeAction(patientId: string): Promise<{ ok: boolean; error?: string }> {
-  const result = await resetDischargeSummary(patientId);
+export async function resetDischargeAction(patientId: string, summary?: string): Promise<{ ok: boolean; error?: string }> {
+  const result = await resetDischargeSummary(patientId, summary);
   if (result.ok) revalidatePath(`/patients/${patientId}/discharge`);
   return result;
 }

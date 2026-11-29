@@ -12,7 +12,7 @@ import { printPage } from "@/lib/print";
  * sheet when they land; Print waits only for whatever is left of it. If the check fails or times
  * out, it prints what is there.
  */
-export default function DischargePrintButton({ patientId }: { patientId: string }) {
+export default function DischargePrintButton({ patientId, summary }: { patientId: string; summary: string }) {
   const router = useRouter();
   const started = useRef(false);
   const [checking, setChecking] = useState(true);
@@ -24,14 +24,14 @@ export default function DischargePrintButton({ patientId }: { patientId: string 
     if (started.current) return;
     started.current = true;
     const stop = startWait("discharge_proofread");
-    proofreadDischargeAction(patientId)
+    proofreadDischargeAction(patientId, summary)
       .then((r) => (stop(true), r))
       .catch(() => (stop(false), { changed: false }))
       .then(({ changed }) => {
         setChecking(false);
         if (changed) startRefresh(() => router.refresh());
       });
-  }, [patientId, router]);
+  }, [patientId, summary, router]);
 
   // window.print() only once the proofread sheet has rendered.
   useEffect(() => {

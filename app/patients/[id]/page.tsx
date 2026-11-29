@@ -82,6 +82,7 @@ import { hasOperationClock } from "@/lib/specialty/intake";
 import { usesBurnClock } from "@/lib/specialty/clocks";
 import { getWardSpecialtyStored, getWardMembers } from "@/lib/ward";
 import { getUser } from "@/lib/auth";
+import { pickSummary } from "@/lib/discharge-data";
 import HistoryCheckCard from "./history-check-card";
 import { buildSources } from "@/lib/history-check/sources";
 import { loadHistoryCheckCard } from "@/lib/history-check/page-data";
@@ -306,9 +307,9 @@ export default async function PatientPage({
     procedures,
     templateChoices,
     template,
-    { data: dischargeRow },
+    { data: dischargeRows },
     wardRanges,
-    { data: dischargeWork },
+    { data: dischargeWorks },
     changesByEntry,
     names,
     members,
@@ -331,7 +332,7 @@ export default async function PatientPage({
       // batch for nothing.
       getTemplateForPatient(patient),
       // Just the status line for the discharge fold — the workspace itself fetches the rest.
-      supabase.from("discharge_summaries").select("status").eq("patient_id", id).maybeSingle(),
+      supabase.from("discharge_summaries").select("id, status, created_by").eq("patient_id", id).order("updated_at", { ascending: false }),
       // This ward's own laboratory ranges, for results that arrived without a report to read.
       // Needs only patient.ward_id, so it belongs in the batch rather than a round trip of its
       // own after it.
@@ -340,7 +341,7 @@ export default async function PatientPage({
       // opening this tab pre-writes AI sections, so "a row exists" is not "someone started".
       // If this read fails the tab behaves exactly as before — the status above is untouched,
       // so it can never look empty and re-run the AI over a resident's edits.
-      supabase.from("discharge_summaries").select("discharge_worked_on").eq("patient_id", id).maybeSingle(),
+      supabase.from("discharge_summaries").select("id, discharge_worked_on").eq("patient_id", id),
       // Who corrected or removed what, for the entry cards' (i) panel.
       entryChanges(supabase, id),
       // Who dictated each entry and who ticked each job — the unit is shared, so a card says.
@@ -353,9 +354,12 @@ export default async function PatientPage({
     ]);
   const patientWithBurn = { ...patient, ...(burns ?? {}) };
   const ward = (wardBeds ?? []).sort((a, b) => compareBeds(a.bed, b.bed));
+  // The summary the tab's main button opens: this doctor's own, else the latest (pickSummary).
+  const dischargeRow = pickSummary(dischargeRows ?? [], (await getUser())?.id, null);
   const dischargeStatus =
     dischargeRow?.status === "draft" &&
-    (dischargeWork as { discharge_worked_on?: boolean } | null)?.discharge_worked_on === false
+    ((dischargeWorks ?? []) as { id: string; discharge_worked_on?: boolean }[]).find((w) => w.id === dischargeRow.id)
+      ?.discharge_worked_on === false
       ? "prepared"
       : ((dischargeRow?.status as "draft" | "finalised" | undefined) ?? null);
   const here = ward.findIndex((p) => p.id === patient.id);

@@ -40,9 +40,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
   // Same proofread as Print (lib/final-check.ts), so the Word file is never the untidied copy.
   // Skipped when nothing changed since the last check; a failed check changes nothing.
-  await proofreadDischarge(id);
+  const summary = new URL(request.url).searchParams.get("s");
+  await proofreadDischarge(id, summary);
 
-  const context = await getDischargeContext(id);
+  const context = await getDischargeContext(id, summary);
   if (!context) return NextResponse.json({ error: "Patient not found." }, { status: 404 });
 
   const doc = buildDischargeDocument(mergeDischargeDraft(context), context);

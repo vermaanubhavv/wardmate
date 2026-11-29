@@ -79,6 +79,7 @@ export function oneOffContext(
     formularyMappings,
     formularySize: 0,
     row: null,
+    rows: [],
     aiDraftStale: false,
   };
 }

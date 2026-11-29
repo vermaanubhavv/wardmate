@@ -24,14 +24,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const user = await getUser();
   if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
 
-  let body: { section?: string };
+  let body: { section?: string; summary?: string };
   try {
-    body = (await request.json()) as { section?: string };
+    body = (await request.json()) as { section?: string; summary?: string };
   } catch {
     return NextResponse.json({ error: "Malformed request." }, { status: 400 });
   }
 
-  const context = await getDischargeContext(patientId);
+  const context = await getDischargeContext(patientId, body.summary);
   if (!context) return NextResponse.json({ error: "Patient not found." }, { status: 404 });
   const draft = mergeDischargeDraft(context);
   const now = new Date().toISOString();
@@ -80,15 +80,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       const out: Record<string, unknown> = {};
       if (course.status === "fulfilled") {
         out.clinicalCourse = courseSection(course.value);
-        await writeDischargeSection(patientId, "clinicalCourse", out.clinicalCourse);
+        await writeDischargeSection(patientId, "clinicalCourse", out.clinicalCourse, body.summary);
       }
       if (indication.status === "fulfilled" && indication.value.text.trim()) {
         out.indication = indicationSection(indication.value);
-        await writeDischargeSection(patientId, "indication", out.indication);
+        await writeDischargeSection(patientId, "indication", out.indication, body.summary);
       }
       if (investigations.status === "fulfilled" && investigations.value.items.length > 0) {
         out.relevantInvestigations = investigationsSection(investigations.value);
-        await writeDischargeSection(patientId, "relevantInvestigations", out.relevantInvestigations);
+        await writeDischargeSection(patientId, "relevantInvestigations", out.relevantInvestigations, body.summary);
       }
       // A total failure (e.g. no AI credit) surfaces so the workspace can fall back to the
       // manual buttons; a partial one just returns what worked.
@@ -101,19 +101,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (body.section === "clinical_course") {
       const v = await generateClinicalCourse(context, draft);
       const section = courseSection(v);
-      await writeDischargeSection(patientId, "clinicalCourse", section);
+      await writeDischargeSection(patientId, "clinicalCourse", section, body.summary);
       return NextResponse.json({ ...v, section });
     }
     if (body.section === "indication") {
       const v = await generateIndication(context, draft);
       const section = indicationSection(v);
-      await writeDischargeSection(patientId, "indication", section);
+      await writeDischargeSection(patientId, "indication", section, body.summary);
       return NextResponse.json({ ...v, section });
     }
     if (body.section === "investigations") {
       const v = await proposeRelevantInvestigations(context);
       const section = investigationsSection(v);
-      await writeDischargeSection(patientId, "relevantInvestigations", section);
+      await writeDischargeSection(patientId, "relevantInvestigations", section, body.summary);
       return NextResponse.json({ ...v, section });
     }
     return NextResponse.json({ error: "Unknown section." }, { status: 400 });
