@@ -136,15 +136,16 @@ self.addEventListener("fetch", (event) => {
   // fresher copy arrived, and an old copy is never handed back in its place. A fetch follows
   // redirects, so a session that has ended comes back as the sign-in page — never saved.
   if (request.headers.has("X-WM-Keep")) {
-    event.respondWith(
-      fetch(request).then((res) => {
-        if (res.ok && !res.redirected) {
-          const copy = res.clone();
-          caches.open(PAGES).then((c) => c.put(url.toString(), copy));
-        }
-        return res;
-      })
+    const kept = fetch(request);
+    // The worker must stay alive until the copy is written, not just until it is answered.
+    event.waitUntil(
+      kept
+        .then((res) => {
+          if (res.ok && !res.redirected) return caches.open(PAGES).then((c) => c.put(url.toString(), res.clone()));
+        })
+        .catch(() => {})
     );
+    event.respondWith(kept.then((res) => res.clone()));
     return;
   }
 

@@ -62,6 +62,22 @@ never something the summary depends on.
 6. **Report photos queue — done.** A photo taken with no signal on "Add investigation reports"
    joins the outbox and is read later into To check, like one taken from the Tests tab.
 
+## The whole ward on the phone
+
+Built after the six steps, on the same branch, because an offline summary is no use for a
+patient whose screen the phone never fetched.
+
+- `KeepWard` (`app/ward/keep-ward.tsx`) runs while the ward list is open with signal. One screen
+  at a time, it fetches every patient's screen and discharge summary, and the unit's to-do,
+  to-check and handover, and says how far it has got ("The whole ward is saved on this phone,
+  as of 10:42").
+- `lib/keep-screens.ts` does the fetching: a copy under 30 minutes old is skipped, the first
+  failed fetch stops the run, and leaving the ward list stops it.
+- Each fetch carries `X-WM-Keep`. `public/sw.js` saves it without showing it; the patient page
+  does not write a `patient_access_log` row for it, because nobody looked.
+- The native apps get this with no rebuild: both are the live site in a web view
+  (`capacitor.config.ts`), and the same service worker runs in them.
+
 ## Before this merges
 
 Nothing below has been done; a cloud session has no database and no phone.
@@ -75,8 +91,11 @@ Nothing below has been done; a cloud session has no database and no phone.
   can discard the other's.
 - A clinician reads the three rule-built sections for a few real stays and signs off the
   choices in `lib/discharge-rules.ts` (see below).
-- Decide whether the proofread on Print stays automatic (it is the one model call left that
-  nobody asks for; it does nothing with no signal).
+- On a phone with signal, open the ward list and wait for "The whole ward is saved on this
+  phone". Aeroplane mode, then open a patient never opened before, and their discharge.
+- Check the unit owner's access log shows no rows from that background saving, and still shows
+  one when a patient is actually opened.
+- Watch data use on a weak connection: the first save of a 30-bed ward is about 60 screens.
 
 ## Where the rules come from
 
@@ -98,3 +117,8 @@ file and need a clinician's sign-off before merge, the way the scoring pathways 
 - Which of several summaries is the one printed and sent.
 - How the paid AI plan is checked.
 - Whether a finalised summary can be reopened from a different phone.
+- Whether a screen read later from the phone's copy should be written to the access log when
+  the signal returns. Today it is not, for any saved screen.
+
+Decided 2026-11-29: the proofread on Print and the "Rewrite with AI" buttons stay on for
+everyone. Paying for AI comes later.

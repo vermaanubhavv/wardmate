@@ -27,6 +27,7 @@ import { getMyWards } from "@/lib/ward";
 import WardSearch from "./ward-search";
 import UnitSwitcher from "./unit-switcher";
 import RowMic from "./row-mic";
+import KeepWard from "./keep-ward";
 
 export default async function Home({
   searchParams,
@@ -338,6 +339,7 @@ export default async function Home({
             ))}
           </ul>
         )}
+        <KeepWard patientIds={patients.map((p) => p.id)} />
       </div>
 
       <BottomBar>

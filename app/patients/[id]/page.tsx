@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { wardTime } from "@/lib/late-dictation";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { ANTIBIOTIC_DAY_COOKIE, antibioticDay, antibioticKey, isAntibiotic, isCourse, readDayPosition, withDay } from "@/lib/antibiotics";
 import { antibioticStarts } from "@/lib/antibiotic-starts";
 import { istDate } from "@/lib/urgency";
@@ -193,8 +193,11 @@ export default async function PatientPage({
   // Access log: who looked at this patient's record, and when — see
   // 0072_patient_access_log.sql. Fire-and-forget; a failed log write must never be the reason
   // a doctor can't see a patient.
+  // Not when the phone is only keeping a copy for later (lib/keep-screens.ts): nobody looked,
+  // and a row every half hour for every doctor and every patient would bury the real ones.
+  const keeping = (await headers()).has("x-wm-keep");
   getUser().then((user) => {
-    if (!user) return;
+    if (!user || keeping) return;
     void supabase
       .from("patient_access_log")
       .insert({ patient_id: patient.id, ward_id: patient.ward_id, actor_id: user.id });
