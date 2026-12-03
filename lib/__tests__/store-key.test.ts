@@ -2,12 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** Asking the native app for the key the app lock holds — against stand-ins for both apps. */
 
-const android = vi.hoisted(() => ({ platform: "web", hasPlugin: false, get: vi.fn() }));
-vi.mock("@capacitor/core", () => ({
-  Capacitor: { getPlatform: () => android.platform, isPluginAvailable: () => android.hasPlugin },
-  registerPlugin: () => ({ get: android.get }),
-}));
-
 const RAW = btoa(String.fromCharCode(...new Uint8Array(32).map((_, i) => i + 1)));
 let listeners: ((e: Event) => void)[];
 let asked: { id: string }[];
@@ -18,9 +12,6 @@ const load = async () => (await import("../native/store-key")).storeKey;
 
 beforeEach(() => {
   vi.resetModules();
-  android.platform = "web";
-  android.hasPlugin = false;
-  android.get.mockReset();
   listeners = [];
   asked = [];
   announced = [];
@@ -87,20 +78,11 @@ describe("storeKey", () => {
     expect(announced).toEqual(["outbox-changed"]);
   });
 
-  it("asks the Android app's plugin", async () => {
-    android.platform = "android";
-    android.hasPlugin = true;
-    android.get.mockResolvedValue({ key: RAW });
-    expect(await works(await (await load())())).toBe(true);
-  });
-
-  it("is null when the Android plugin fails or has no key", async () => {
-    android.platform = "android";
-    android.hasPlugin = true;
-    android.get.mockRejectedValueOnce(new Error("bridge"));
-    expect(await (await load())()).toBeNull();
-    vi.resetModules();
-    android.get.mockResolvedValueOnce({});
-    expect(await (await load())()).toBeNull();
+  it("asks the Android app the same way", async () => {
+    vi.stubGlobal("WardMateStoreKey", { request: (id: string) => asked.push({ id }) });
+    const key = (await load())();
+    expect(asked).toHaveLength(1);
+    answer({ id: asked[0].id, key: RAW });
+    expect(await works(await key)).toBe(true);
   });
 });

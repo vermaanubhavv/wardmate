@@ -104,11 +104,18 @@ patient whose screen the phone never fetched.
   with no key to hand a row is stored plain rather than not stored, and a row that cannot be
   opened is listed as sealed and left exactly as it is — never sent, changed or written over.
   The key is made once and never replaced; if it cannot be read the answer is "no key".
-- **Not sealed: the saved screens** (the whole ward, in the service worker's cache). The worker
-  answers the app's very first request, before any page exists to hand it a key, so sealing
-  them needs an unsealed start page that fetches the key and reloads. That is the next piece;
-  until then the saved screens rest on the phone's own encryption, the app lock and the
-  48-hour erase.
+- **The saved screens are sealed too** (`public/sw.js`, "Sealed screens"). The page hands the
+  service worker the key once the lock is passed (`app/register-sw.tsx`); the worker keeps it
+  in memory only. When the worker has been stopped and started again it asks an open page for
+  the key, which nobody notices. When the app is opened cold with no signal there is no page to
+  ask, so the worker answers with a small unsealed page — nothing of a patient in it — that asks
+  the app for the key, hands it over and loads the screen again.
+- A phone that has ever been given a key is a sealing phone for good (`/__wm-sealing`): with no
+  key to hand it saves no screen rather than save one in the clear. The first key a phone gets
+  erases whatever screens it had saved unsealed. A saved screen that will not open with the
+  phone's key is thrown away; a screen can always be fetched again.
+- Both apps answer the key request the same way, a `wm-store-key` event, and only to pages on
+  the app's own address — the web view also shows the sign-in service's pages.
 - Rows stored before sealing existed are read as they are and leave with the next send; they
   are not re-sealed in place.
 - A browser, the home-screen web app and an app built before this have no key: nothing changes
@@ -142,6 +149,9 @@ Nothing below has been done; a cloud session has no database and no phone.
   one when a patient is actually opened.
 - Do a live dictation with drug names and numbers and compare it with one from the live site:
   the 16 kHz stream should transcribe the same.
+- In a rebuilt app, with the whole ward saved: aeroplane mode, close the app completely, open
+  it, unlock — the ward list should appear after a brief "Opening your saved ward". Then leave
+  the app idle for a minute and open another patient: no unlock step, no delay.
 - In a rebuilt app: record with no signal, close the app, reopen and unlock — the recording must
   still be listed and must send. Then the same with the phone restarted in between.
 - Watch data use on a weak connection: the first save of a 30-bed ward is about 60 screens.

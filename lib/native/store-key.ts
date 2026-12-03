@@ -1,5 +1,3 @@
-import { Capacitor, registerPlugin } from "@capacitor/core";
-
 /**
  * The key that seals what WardMate keeps on the phone, held by the app lock.
  *
@@ -13,12 +11,21 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
  * native side and the answer is null: things are stored as they always were.
  */
 
-type Handler = { postMessage(message: unknown): void };
-const iosHandler = (): Handler | undefined =>
-  (globalThis as unknown as { webkit?: { messageHandlers?: { storeKey?: Handler } } }).webkit?.messageHandlers?.storeKey;
-
-const AndroidKey = registerPlugin<{ get(): Promise<{ key?: string }> }>("StoreKey");
-const onAndroid = () => Capacitor.getPlatform() === "android" && Capacitor.isPluginAvailable("StoreKey");
+/** Both apps are asked the same way and answer the same way: a "wm-store-key" event carrying
+ *  the id that was asked with. The unlock page in public/sw.js asks in exactly these words too,
+ *  which is why this does not go through Capacitor — that page has no app code to call it with. */
+type Native = { ask(id: string): void };
+function native(): Native | null {
+  const g = globalThis as unknown as {
+    webkit?: { messageHandlers?: { storeKey?: { postMessage(message: unknown): void } } };
+    WardMateStoreKey?: { request(id: string): void };
+  };
+  const ios = g.webkit?.messageHandlers?.storeKey;
+  if (ios) return { ask: (id) => ios.postMessage({ id }) };
+  const android = g.WardMateStoreKey;
+  if (android) return { ask: (id) => android.request(id) };
+  return null;
+}
 
 const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 
@@ -33,13 +40,8 @@ async function importKey(raw: string | undefined): Promise<CryptoKey | null> {
 }
 
 function askNative(): Promise<CryptoKey | null> {
-  if (onAndroid())
-    return AndroidKey.get().then(
-      (r) => importKey(r.key),
-      () => null
-    );
-  const ios = iosHandler();
-  if (!ios) return Promise.resolve(null);
+  const app = native();
+  if (!app) return Promise.resolve(null);
   return new Promise((resolve) => {
     const id = crypto.randomUUID();
     const onKey = (e: Event) => {
@@ -49,7 +51,7 @@ function askNative(): Promise<CryptoKey | null> {
       resolve(importKey(d.key));
     };
     window.addEventListener("wm-store-key", onKey);
-    ios.postMessage({ id });
+    app.ask(id);
   });
 }
 

@@ -4,11 +4,11 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
+import android.net.Uri;
 import android.util.Base64;
-import com.getcapacitor.JSObject;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
 import com.getcapacitor.Plugin;
-import com.getcapacitor.PluginCall;
-import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.security.KeyStore;
 import java.security.SecureRandom;
@@ -16,6 +16,8 @@ import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /**
  * The key that seals the recordings and summaries the site keeps on this phone while they wait
@@ -39,18 +41,56 @@ public class StoreKeyPlugin extends Plugin {
     private static final String PREFS = "wardmate-store";
     private static final String WRAPPED = "key";
 
-    @PluginMethod
-    public void get(PluginCall call) {
-        ((MainActivity) getActivity()).appLock().whenUnlocked(() -> {
-                JSObject answer = new JSObject();
-                String key = load(getContext());
-                if (key != null) answer.put("key", key);
-                call.resolve(answer);
-            });
+    /**
+     * The page asks with `WardMateStoreKey.request(id)` and is answered with a "wm-store-key"
+     * event carrying that id — the same exchange as the iPhone app's "storeKey" handler. Not a
+     * Capacitor call, because the unlock page the service worker serves (public/sw.js) asks
+     * too, and has no app code to make one with.
+     */
+    @Override
+    public void load() {
+        getBridge().getWebView().addJavascriptInterface(new Asker(), "WardMateStoreKey");
+    }
+
+    private final class Asker {
+
+        @JavascriptInterface
+        public void request(String id) {
+            // Called on a WebView thread; whenUnlocked answers on the main one.
+            ((MainActivity) getActivity()).appLock().whenUnlocked(() -> answer(id));
+        }
+    }
+
+    private void answer(String id) {
+        WebView web = getBridge().getWebView();
+        JSONObject detail = new JSONObject();
+        try {
+            detail.put("id", id);
+            // Only ever to WardMate's own pages. The web view also shows the sign-in service's,
+            // and a key handed to whatever page happens to be showing would be theirs to read.
+            if (onOwnSite(web.getUrl())) {
+                String key = readKey(getContext());
+                if (key != null) detail.put("key", key);
+            }
+        } catch (JSONException e) {
+            return;
+        }
+        // JSON, so nothing in the id can be read as script. Answered with or without a key: the
+        // page stores things as it did before rather than wait for ever.
+        web.evaluateJavascript("window.dispatchEvent(new CustomEvent('wm-store-key', { detail: " + detail + " }))", null);
+    }
+
+    private boolean onOwnSite(String showing) {
+        try {
+            String own = Uri.parse(getBridge().getServerUrl()).getHost();
+            return own != null && own.equals(Uri.parse(showing).getHost());
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /** The page's key, base64, or null if it cannot be had. */
-    private static synchronized String load(Context context) {
+    private static synchronized String readKey(Context context) {
         try {
             SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             String wrapped = prefs.getString(WRAPPED, null);

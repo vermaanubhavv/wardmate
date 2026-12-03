@@ -92,6 +92,139 @@ function reachedServer() {
   writeMark(LAST_ONLINE, lastOnlineAt);
 }
 
+// --- Sealed screens ------------------------------------------------------------------------
+//
+// In the native apps the saved screens are encrypted with the key the app lock holds
+// (lib/native/store-key.ts), like everything else kept on the phone. The page hands this worker
+// the key once the lock is passed; the worker keeps it in memory only, so when the worker is
+// stopped — iOS stops it after seconds of quiet — the key is gone and has to be asked for again:
+// from a page that is open if there is one, and otherwise by answering with a small unsealed
+// page that asks the app for it and reloads (unlockPage).
+//
+// A phone that has ever been given a key is a sealing phone, for good: with no key to hand it
+// saves nothing rather than save a screen in the clear. A browser never gets a key, and saves
+// screens as it always has.
+const SEALING = "/__wm-sealing";
+const SEALED_HEADER = "X-WM-Sealed";
+const LOCKED = Symbol("locked");
+let pageKey = null;
+let sealingPhone = null; // read from the mark the first time it is needed
+let keyWaiters = [];
+
+async function isSealingPhone() {
+  if (sealingPhone === null) sealingPhone = (await readMark(SEALING)) !== null;
+  return sealingPhone;
+}
+
+async function gotKey(key) {
+  pageKey = key;
+  if (!(await isSealingPhone())) {
+    // The first key this phone has had. Whatever was saved before it is in the clear: gone now,
+    // and fetched again sealed.
+    sealingPhone = true;
+    await caches.delete(PAGES);
+    await writeMark(SEALING, Date.now());
+  }
+  keyWaiters.splice(0).forEach((resolve) => resolve(key));
+}
+
+/** The key, asking any open page for it if this worker has just been started. Null if none
+ *  answers: with no page open there is nobody to ask, and that is known at once. */
+async function needKey() {
+  if (pageKey) return pageKey;
+  // A browser has no key and never will: nothing to wait for, and nothing held up by asking.
+  if (!(await isSealingPhone())) return null;
+  const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  if (pages.length === 0) return null;
+  const answered = new Promise((resolve) => {
+    keyWaiters.push(resolve);
+    setTimeout(() => resolve(pageKey), 1500);
+  });
+  pages.forEach((page) => page.postMessage({ type: "need-key" }));
+  return answered;
+}
+
+const toBase64 = (bytes) => btoa(String.fromCharCode(...bytes));
+const fromBase64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
+/** Save a screen: sealed where there is a key, as it is in a browser, not at all on a sealing
+ *  phone that cannot get its key just now. The headers stay readable — the date is how the app
+ *  tells how old a copy is — and say nothing about a patient. */
+async function savePage(cacheKey, res) {
+  const key = await needKey();
+  if (!key) {
+    if (await isSealingPhone()) return;
+    return (await caches.open(PAGES)).put(cacheKey, res);
+  }
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, await res.arrayBuffer());
+  const headers = new Headers(res.headers);
+  headers.delete("content-length");
+  headers.set(SEALED_HEADER, toBase64(iv));
+  return (await caches.open(PAGES)).put(
+    cacheKey,
+    new Response(data, { status: res.status, statusText: res.statusText, headers })
+  );
+}
+
+/** A saved screen, opened. LOCKED when it is sealed and the key cannot be had just now;
+ *  nothing when it was sealed with a key this phone no longer has — it is thrown away, since
+ *  a screen can always be fetched again. */
+async function openPage(cacheKey, hit, ignoreVary) {
+  const iv = hit.headers.get(SEALED_HEADER);
+  if (!iv) return hit;
+  const key = await needKey();
+  if (!key) return LOCKED;
+  try {
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64(iv) }, key, await hit.arrayBuffer());
+    const headers = new Headers(hit.headers);
+    headers.delete(SEALED_HEADER);
+    return new Response(plain, { status: hit.status, statusText: hit.statusText, headers });
+  } catch {
+    await caches.open(PAGES).then((c) => c.delete(cacheKey, { ignoreVary }));
+    return undefined;
+  }
+}
+
+/** What goes out when a saved screen is sealed and no page is open to give the key: a page with
+ *  nothing of a patient in it, which asks the app for the key — the app answers once its lock
+ *  is passed — hands it to this worker, and loads the screen again. */
+const unlockPage = () =>
+  new Response(
+    `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>WardMate</title>
+     <style>body{font:17px -apple-system,system-ui,sans-serif;margin:0;padding:24px;background:#f2f2f7;color:#000}
+     h1{font-size:22px;margin:0 0 8px}p{color:#636366;margin:0 0 16px;line-height:1.4}</style>
+     <h1>Opening your saved ward</h1>
+     <p id="m">Unlock WardMate to continue.</p>
+     <script>
+     (async () => {
+       const say = (t) => (document.getElementById("m").textContent = t);
+       const failed = () => say("The saved screens could not be unlocked on this phone. They will be fetched again when there is signal.");
+       const id = String(Date.now()) + Math.random();
+       addEventListener("wm-store-key", async (e) => {
+         if (!e.detail || e.detail.id !== id) return;
+         if (!e.detail.key) return failed();
+         try {
+           const raw = Uint8Array.from(atob(e.detail.key), (c) => c.charCodeAt(0));
+           const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+           navigator.serviceWorker.addEventListener("message", (m) => {
+             if (m.data && m.data.type === "store-key-ok") location.reload();
+           });
+           const worker = navigator.serviceWorker.controller || (await navigator.serviceWorker.ready).active;
+           worker.postMessage({ type: "store-key", key });
+         } catch (_) {
+           failed();
+         }
+       });
+       const ios = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.storeKey;
+       if (ios) ios.postMessage({ id });
+       else if (window.WardMateStoreKey) window.WardMateStoreKey.request(id);
+       else failed();
+     })();
+     </script>`,
+    { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } }
+  );
+
 const ASSETS = ["/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -118,6 +251,10 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("message", (event) => {
   if (event.data === "clear-pages") {
     caches.delete(PAGES);
+  }
+  // The key that seals the saved screens, from a page that has passed the app lock.
+  if (event.data && event.data.type === "store-key" && event.data.key instanceof CryptoKey) {
+    event.waitUntil(gotKey(event.data.key).then(() => event.source && event.source.postMessage({ type: "store-key-ok" })));
   }
 });
 
@@ -194,7 +331,7 @@ self.addEventListener("fetch", (event) => {
       kept
         .then((res) => {
           reachedServer();
-          if (res.ok && !res.redirected) return caches.open(PAGES).then((c) => c.put(url.toString(), res.clone()));
+          if (res.ok && !res.redirected) return savePage(url.toString(), res.clone());
         })
         .catch(() => {})
     );
@@ -242,6 +379,7 @@ self.addEventListener("fetch", (event) => {
     // Settled before any saved copy is looked for and before this request can count as
     // reaching the server: a phone back from two days without signal erases first.
     const stale = longOffline();
+    let saving = Promise.resolve();
     const network = fetch(request).then(async (res) => {
       await stale;
       reachedServer();
@@ -250,10 +388,7 @@ self.addEventListener("fetch", (event) => {
       else if (took < SLOW_PATIENCE_MS) slowUntil = 0;
       // A redirect to /login means the session is gone; caching that would strand the app
       // on a sign-in page it serves to itself from disk.
-      if (res.ok && res.type !== "opaqueredirect") {
-        const copy = res.clone();
-        caches.open(PAGES).then((c) => c.put(key, copy));
-      }
+      if (res.ok && res.type !== "opaqueredirect") saving = savePage(key, res.clone()).catch(() => {});
       return res;
     });
     network.catch(() => {
@@ -261,7 +396,7 @@ self.addEventListener("fetch", (event) => {
     });
     // A slow answer still lands in the cache after the saved copy has been shown, so the
     // next open of this screen is fresher. The worker must stay alive long enough to write it.
-    event.waitUntil(network.catch(() => {}));
+    event.waitUntil(network.then(() => saving).catch(() => {}));
     // The tab this answers. A payload goes back to the page that asked for it. A document is
     // the page about to be created: for a navigation out of an existing tab, event.clientId
     // names the page being LEFT, and a message sent there after the live screen lands is
@@ -282,7 +417,11 @@ self.addEventListener("fetch", (event) => {
     // would only return one to a request carrying the identical RSC header. Without it the
     // entries are written and then never found again — offline support that silently does
     // nothing, which is worse than none, because it is only discovered on a ward with no signal.
-    const saved = () => stale.then(() => caches.match(key, { ignoreVary: isPayload }));
+    // An opened copy, LOCKED (sealed, and no key just now), or nothing.
+    const saved = () =>
+      stale
+        .then(() => caches.match(key, { ignoreVary: isPayload }))
+        .then((hit) => (hit ? openPage(key, hit, isPayload) : undefined));
 
     // Tells the screen whether what it is about to draw is live. A payload's page already
     // exists, so it gets a message. A document's page does not exist yet, so a saved one is
@@ -313,8 +452,9 @@ self.addEventListener("fetch", (event) => {
     const recent = async () => {
       if (!isDocument) return null;
       const hit = await saved();
-      const at = Date.parse(hit?.headers.get("date") || "");
-      return hit && Date.now() - at < RECENT_MS && at > lastWriteAt ? hit : null;
+      if (!hit || hit === LOCKED) return null;
+      const at = Date.parse(hit.headers.get("date") || "");
+      return Date.now() - at < RECENT_MS && at > lastWriteAt ? hit : null;
     };
 
     const fromNetwork = () =>
@@ -325,17 +465,21 @@ self.addEventListener("fetch", (event) => {
         .then(async (res) => {
           if (res) return report(res, false);
           const hit = await saved();
-          if (!hit) return network.then((r) => report(r, false));
+          if (!hit || hit === LOCKED) return network.then((r) => report(r, false));
           tellFresh();
           return report(hit, true);
         })
         .catch(async () => {
           const hit = await saved();
-          if (hit) return report(hit, true);
+          if (hit && hit !== LOCKED) return report(hit, true);
 
           // A payload has no useful fallback — the app would try to render an error page as
           // React data. Better to fail the fetch and let the app keep the screen it is on.
+          // (A sealed one included: Next.js then loads the screen as a document, which is
+          // answered with the unlock page just below.)
           if (isPayload) return Response.error();
+
+          if (hit === LOCKED) return unlockPage();
 
           // Never seen this screen before, and no signal to fetch it. Say so rather than
           // showing the browser's own error, which reads like the app is broken.

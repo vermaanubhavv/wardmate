@@ -85,7 +85,7 @@ class PrintingBridgeViewController: CAPBridgeViewController, WKScriptMessageHand
             return
         }
         if message.name == "storeKey" {
-            sendStoreKey(message.body)
+            sendStoreKey(message)
             return
         }
         guard let webView = webView else { return }
@@ -100,14 +100,24 @@ class PrintingBridgeViewController: CAPBridgeViewController, WKScriptMessageHand
 
     // MARK: - The key that seals what the site keeps on the phone
 
-    /// The site asks for the key (lib/native/store-key.ts) and is answered only once the app
-    /// lock has been passed. No key (the Keychain could not be read) is answered too, so the
-    /// site stores things as it did before rather than waiting for ever.
-    private func sendStoreKey(_ body: Any?) {
-        guard let id = (body as? [String: Any])?["id"] as? String else { return }
+    /// The site asks for the key (lib/native/store-key.ts, and the unlock page in public/sw.js)
+    /// and is answered only once the app lock has been passed. It is answered with no key when
+    /// there is none to give, so the site stores things as it did before rather than wait for
+    /// ever.
+    ///
+    /// Only ever to WardMate's own pages. The web view also shows the sign-in service's, and a
+    /// key handed to whatever page happens to be showing would be theirs to read.
+    private func sendStoreKey(_ message: WKScriptMessage) {
+        guard let id = (message.body as? [String: Any])?["id"] as? String else { return }
+        let asker = message.frameInfo
+        let own = bridge?.config.serverURL.host
+        let ours = asker.isMainFrame && own != nil && asker.securityOrigin.host == own
         AppLock.shared.whenUnlocked { [weak self] in
             var detail: [String: String] = ["id": id]
-            if let key = StoreKey.load() { detail["key"] = key.base64EncodedString() }
+            // Still our own page now that the lock has been passed: it may have been a while.
+            if ours, self?.webView?.url?.host == own, let key = StoreKey.load() {
+                detail["key"] = key.base64EncodedString()
+            }
             guard let data = try? JSONSerialization.data(withJSONObject: detail),
                   let json = String(data: data, encoding: .utf8) else { return }
             self?.webView?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('wm-store-key', { detail: \(json) }))")
