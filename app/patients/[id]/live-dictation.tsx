@@ -1,5 +1,6 @@
 "use client";
 
+import { SPEECH_BITRATE } from "@/lib/use-dictation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MicIcon, StopIcon } from "@/app/icons";
@@ -198,7 +199,7 @@ export default function LiveDictation({
           if (!mime) throw new Error("This phone cannot record here — type on the cards instead.");
           const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
           if (cancelled) return stream.getTracks().forEach((t) => t.stop());
-          const rec = new MediaRecorder(stream, { mimeType: mime });
+          const rec = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: SPEECH_BITRATE });
           const chunks: Blob[] = [];
           rec.ondataavailable = (ev) => {
             if (ev.data.size === 0) return;

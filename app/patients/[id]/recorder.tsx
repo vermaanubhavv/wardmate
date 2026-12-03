@@ -1,5 +1,6 @@
 "use client";
 
+import { SPEECH_BITRATE } from "@/lib/use-dictation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MicIcon } from "@/app/icons";
 import Mark from "@/app/mark";
@@ -274,7 +275,7 @@ export default function Recorder({
   function startBatch(mic: MediaStream) {
     try {
       // Safari on iPhone records mp4; Chrome records webm.
-      const recorder = new MediaRecorder(mic, REC_MIME ? { mimeType: REC_MIME } : undefined);
+      const recorder = new MediaRecorder(mic, { ...(REC_MIME ? { mimeType: REC_MIME } : {}), audioBitsPerSecond: SPEECH_BITRATE });
       chunksRef.current = [];
       const recId = recIdRef.current;
       recorder.ondataavailable = (e) => {

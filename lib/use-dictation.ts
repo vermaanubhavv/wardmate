@@ -12,6 +12,14 @@ import {
 } from "@/lib/outbox";
 
 /**
+ * What every recorder asks for. Speech at 32 kbps is about a quarter of a megabyte a minute;
+ * left unset, a phone records at several times that, and on a ward with one bar of signal the
+ * size of a recording is what decides whether it gets through. The round recorder has used
+ * this since it was written; the server transcribes it without trouble.
+ */
+export const SPEECH_BITRATE = 32_000;
+
+/**
  * The record-then-upload half of every "tap to speak" button in the app, in one place.
  *
  * Before this hook, `round-recorder.tsx`, `recorder.tsx` (bedside) and `case-history-capture.tsx`
@@ -304,7 +312,7 @@ export function useDictation(opts: UseDictationOptions) {
       // Speech-quality bitrate: a 10-minute round is ~2.4 MB, under the 4.5 MB upload limit.
       const recorder = new MediaRecorder(stream, {
         ...(mimeType ? { mimeType } : {}),
-        audioBitsPerSecond: 32_000,
+        audioBitsPerSecond: SPEECH_BITRATE,
       });
       chunksRef.current = [];
       const recId = recIdRef.current;
