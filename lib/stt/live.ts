@@ -1,5 +1,6 @@
 import { startBackgroundRecording, stopBackgroundRecording } from "@/lib/stt/background-service";
 import { buildDeepgramParams } from "@/lib/transcription/buildDeepgramUrl";
+import { Downsampler } from "@/lib/stt/downsample";
 
 /**
  * Live dictation transport — the browser streams the microphone straight to Deepgram
@@ -20,6 +21,8 @@ import { buildDeepgramParams } from "@/lib/transcription/buildDeepgramUrl";
  *
  * Audio: raw 16-bit PCM from an AudioContext, not MediaRecorder chunks. iOS Safari can only
  * record audio/mp4, which does not stream; PCM is the same on every browser and web view.
+ * Sent at 16 kHz, not the microphone's 48: the same speech in a third of the data, which on a
+ * ward with one bar is the difference between live words and a rescue (lib/stt/downsample.ts).
  *
  * Rescue: when the caller passes `onRescued`, the phone also records locally until the socket
  * is open, and again from the moment it drops. Whatever was said while live was not working
@@ -130,6 +133,7 @@ export async function openLiveDictation(
   // iOS starts an AudioContext suspended; this runs inside the tap that opened the panel.
   void ctx.resume().catch(() => {});
 
+  const down = new Downsampler(ctx.sampleRate);
   const params = buildDeepgramParams(keyterms, {
     smart_format: true,
     interim_results: true,
@@ -138,7 +142,7 @@ export async function openLiveDictation(
     utterance_end_ms: 1000,
     vad_events: true,
     encoding: "linear16",
-    sample_rate: ctx.sampleRate,
+    sample_rate: down.outputRate,
     channels: 1,
   });
   const url = `${DEEPGRAM_WSS}?${params.toString()}`;
@@ -154,7 +158,10 @@ export async function openLiveDictation(
   const source = ctx.createMediaStreamSource(stream);
   const processor = ctx.createScriptProcessor(4096, 1, 1);
   processor.onaudioprocess = (e) => {
-    if (ws.readyState === WebSocket.OPEN) ws.send(toPcm16(e.inputBuffer.getChannelData(0)));
+    // Every buffer goes through the downsampler, sent or not: it carries the filter's memory
+    // from one buffer to the next, and a gap in it would click when the socket opens.
+    const sound = down.process(e.inputBuffer.getChannelData(0));
+    if (ws.readyState === WebSocket.OPEN && sound.length > 0) ws.send(toPcm16(sound));
   };
   source.connect(processor);
   processor.connect(ctx.destination);
