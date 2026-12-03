@@ -4,10 +4,10 @@ import { useCallback, useRef, useState } from "react";
 import { Clock } from "lucide-react";
 import { fromIstInput, seenLabel, SEEN_MAX_DAYS, toIstInput } from "@/lib/format-date";
 
-/** Quick answers, in IST wall-clock hours. Offered only once they have passed.
+/** The unit's two rounds, in IST wall-clock hours: 8 am and 8 pm. Offered only once passed.
  *  ponytail: fixed for every unit; make them a unit setting if rounds differ much. */
 const MORNING_ROUND_HOUR = 8;
-const LAST_NIGHT_HOUR = 22;
+const EVENING_ROUND_HOUR = 20;
 
 /** An IST hour today (`daysBack` 0) or earlier, as an ISO instant. */
 function istAt(hour: number, daysBack: number, now: number): string {
@@ -43,8 +43,14 @@ export default function SeenAtChip({
   ];
   const morning = istAt(MORNING_ROUND_HOUR, 0, now);
   if (Date.parse(morning) < now) options.push({ label: "This morning’s round", iso: morning, hint: seenLabel(morning, now) });
-  const night = istAt(LAST_NIGHT_HOUR, 1, now);
-  options.push({ label: "Last night", iso: night, hint: seenLabel(night, now) });
+  // Today's evening round once it has happened, otherwise last evening's.
+  const eveningToday = istAt(EVENING_ROUND_HOUR, 0, now);
+  const evening = Date.parse(eveningToday) < now ? eveningToday : istAt(EVENING_ROUND_HOUR, 1, now);
+  options.push({
+    label: evening === eveningToday ? "This evening’s round" : "Last evening’s round",
+    iso: evening,
+    hint: seenLabel(evening, now),
+  });
 
   const pick = (iso: string | null) => {
     onChange(iso);
