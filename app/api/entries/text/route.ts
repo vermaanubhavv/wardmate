@@ -5,6 +5,7 @@ import { extractObservations } from "@/lib/extract";
 import { getTemplateForPatient } from "@/lib/templates";
 import { getPublishedProtocolContext } from "@/lib/protocols";
 import { ENTRY_PATIENT_COLUMNS, storeExtractedEntry } from "@/lib/store-entry";
+import { entryTimes } from "@/lib/late-dictation";
 import { getWardPack } from "@/lib/ward";
 
 /**
@@ -24,6 +25,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const patientId = String(body?.patient_id ?? "");
   const text = String(body?.text ?? "").trim();
+  const times = entryTimes(body?.recorded_at);
 
   if (!patientId) return NextResponse.json({ error: "No patient." }, { status: 400 });
   if (!text) return NextResponse.json({ error: "Nothing was typed." }, { status: 400 });
@@ -60,6 +62,7 @@ export async function POST(request: Request) {
         source: "manual",
         transcript: text,
         extraction_error: e instanceof Error ? e.message : String(e),
+        ...times,
       })
       .select("id")
       .single();
@@ -82,6 +85,7 @@ export async function POST(request: Request) {
       transcript: text,
       extraction_model: extraction.model,
       matched_protocol_ids: extraction.matchedProtocolIds,
+      ...times,
     },
     observationOpts: { verb: "wrote" },
   });

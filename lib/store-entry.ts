@@ -56,7 +56,7 @@ export async function storeExtractedEntry(
     patientId,
     patient,
     extraction.observations,
-    args.observationOpts
+    { ...args.observationOpts, recordedAt: args.row.recorded_at as string | undefined }
   );
   if (obsError) {
     return NextResponse.json(

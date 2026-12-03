@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check } from "lucide-react";
+import SeenAtChip from "./seen-at-chip";
 
 const BARS = 22;
 
@@ -27,6 +28,7 @@ export default function RecordingSheet({
   onDone,
   onPause,
   onResume,
+  seen,
   children,
 }: {
   status: "starting" | "recording" | "paused" | "finishing";
@@ -44,6 +46,9 @@ export default function RecordingSheet({
   /** Offered only where a pause makes sense (the unit round). */
   onPause?: () => void;
   onResume?: () => void;
+  /** The "Seen" chip: when this was actually seen, sent with the recording. Left out where
+   *  the recording is not a patient entry. */
+  seen?: { value: string | null; onChange: (iso: string | null) => void; verb?: string };
   children?: React.ReactNode;
 }) {
   const levels = useLevels(stream);
@@ -110,6 +115,8 @@ export default function RecordingSheet({
             );
           })}
         </div>
+
+        {seen && <SeenAtChip value={seen.value} onChange={seen.onChange} verb={seen.verb} />}
 
         {children}
 

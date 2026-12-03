@@ -14,6 +14,7 @@ import {
   queueItem,
   saveRecording,
 } from "@/lib/outbox";
+import { useSeenAt } from "@/app/seen-at-chip";
 import { useLiveWords } from "@/lib/stt/use-live-words";
 import RecordingSheet, { CoverChips, HeardBox } from "@/app/recording-sheet";
 import { extFor, REC_MIME } from "./card-kit";
@@ -83,6 +84,8 @@ export default function Recorder({
   /** Shorter where a wider control shares the row. */
   speakLabel?: string;
 }) {
+  const seen = useSeenAt();
+  const seenFields = seen.fields;
   const router = useRouter();
   const [status, setStatus] = useState<Status>("idle");
   const [mode, setMode] = useState<Mode>(null);
@@ -171,6 +174,7 @@ export default function Recorder({
           label: "Bedside note",
           audio: blob,
           mimeType: mime,
+          fields: seenFields(),
         });
       }
     }
@@ -180,7 +184,7 @@ export default function Recorder({
     } catch {
       // Already stopped, or the page is going faster than this can run.
     }
-  }, [patientId]);
+  }, [patientId, seenFields]);
 
   // Tear everything down if the component goes away mid-recording — and salvage first.
   useEffect(() => {
@@ -217,6 +221,7 @@ export default function Recorder({
     autoStoppedRef.current = false;
     recIdRef.current = crypto.randomUUID();
     seqRef.current = 0;
+    seen.start();
 
     let mic: MediaStream;
     try {
@@ -243,7 +248,7 @@ export default function Recorder({
       const res = await fetch("/api/entries/text", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ patient_id: patientId, text }),
+        body: JSON.stringify({ patient_id: patientId, text, ...seen.fields() }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -267,7 +272,7 @@ export default function Recorder({
   /** Words with no signal to send them: queued on the phone beside the recordings, sent by the
    *  connection bar. Shown as filed, because they are kept — just not sent yet. */
   async function queueWords(text: string) {
-    await queueItem({ kind: "text", url: "/api/entries/text", patientId, text, label: "Spoken words" });
+    await queueItem({ kind: "text", url: "/api/entries/text", patientId, text, label: "Spoken words", recordedAt: seen.fields().recorded_at });
     setUnsaved((u) => (u === text ? null : u));
     setMessage("No signal — the words are saved on this phone and send when you are back online.");
   }
@@ -356,7 +361,7 @@ export default function Recorder({
       const res = await fetch("/api/entries/text", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ patient_id: patientId, text }),
+        body: JSON.stringify({ patient_id: patientId, text, ...seen.fields() }),
       });
       const data = await res.json();
       setStatus("idle");
@@ -411,6 +416,7 @@ export default function Recorder({
     form.append("patient_id", patientId);
     form.append("audio", blob, `bedside.${extFor(mimeType)}`);
     form.append("client_uuid", id);
+    for (const [k, v] of Object.entries(seen.fields())) form.append(k, v);
 
     // On the phone before anything that can fail or be frozen. What was said at a bedside is
     // the one thing that cannot be reconstructed later. Dropped again once the server has it;
@@ -424,6 +430,7 @@ export default function Recorder({
         label: "Bedside note",
         audio: blob,
         mimeType,
+        fields: seen.fields(),
       });
       window.dispatchEvent(new Event("outbox-changed"));
     } catch {
@@ -496,6 +503,7 @@ export default function Recorder({
             </>
           }
           subtitle={who.line}
+          seen={seen.chip}
           seconds={seconds}
           maxSeconds={MAX_SECONDS}
           stream={stream}

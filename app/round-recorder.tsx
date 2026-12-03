@@ -9,6 +9,7 @@ import Mark from "./mark";
 import RecordingSheet, { HeardBox } from "./recording-sheet";
 import { track } from "@/lib/track";
 import { useDictation } from "@/lib/use-dictation";
+import { useSeenAt } from "@/app/seen-at-chip";
 import { useLiveWords } from "@/lib/stt/use-live-words";
 import { heardByBed, heardByPinnedBed } from "@/lib/heard-by-bed";
 import { clock } from "./recording-sheet";
@@ -46,14 +47,17 @@ export default function RoundRecorder({ unitName, beds }: { unitName: string; be
   // The same taps for the live preview: which bed, and how many live phrases had been heard.
   const [liveMarks, setLiveMarks] = useState<{ at: number; bed: string }[]>([]);
 
+  const seen = useSeenAt();
   const { status, seconds, message, setMessage, stream, start, stop, discard, pause, resume, recordedSeconds } =
     useDictation({
     kind: "round",
     url: "/api/round",
     label: "Round dictation",
     maxSeconds: MAX_SECONDS,
-    fields: () =>
-      marksRef.current.length ? { bed_marks: JSON.stringify(marksRef.current) } : ({} as Record<string, string>),
+    fields: () => ({
+      ...seen.fields(),
+      ...(marksRef.current.length ? { bed_marks: JSON.stringify(marksRef.current) } : {}),
+    }),
     onResult: (data) => {
       const id = data.dictation_id;
       if (typeof id === "string") router.push(`/round/${id}`);
@@ -72,6 +76,7 @@ export default function RoundRecorder({ unitName, beds }: { unitName: string; be
     marksRef.current = [];
     setLiveMarks([]);
     setPinned(null);
+    seen.start();
     void start();
   }
 
@@ -109,6 +114,7 @@ export default function RoundRecorder({ unitName, beds }: { unitName: string; be
         <RecordingSheet
           status={status}
           title={`${unitName} round`}
+          seen={{ ...seen.chip, verb: "Round seen" }}
           subtitle={beds?.length ? "Tap the bed you are at, or say its number." : "Say the bed number before each patient."}
           seconds={seconds}
           maxSeconds={MAX_SECONDS}

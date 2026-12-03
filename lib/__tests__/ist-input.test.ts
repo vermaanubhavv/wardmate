@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fromIstInput, toIstInput } from "@/lib/format-date";
+import { fromIstInput, seenLabel, toIstInput } from "@/lib/format-date";
 
 describe("IST datetime-local conversion", () => {
   it("shows a UTC instant as Indian wall-clock time, crossing midnight", () => {
@@ -13,5 +13,17 @@ describe("IST datetime-local conversion", () => {
     expect(toIstInput(null)).toBe("");
     expect(fromIstInput("")).toBeNull();
     expect(fromIstInput("2026-13-45T99:99")).toBeNull();
+  });
+});
+
+describe("seenLabel", () => {
+  const now = Date.parse("2026-12-03T04:00:00Z"); // 9:30 am IST, 3 Dec
+  it("names today and yesterday by IST day, then the date", () => {
+    expect(seenLabel("2026-12-03T04:00:00Z", now)).toMatch(/^Today, 9:30\sam$/i);
+    expect(seenLabel("2026-12-02T14:30:00Z", now)).toMatch(/^Yesterday, 8:00\spm$/i);
+    expect(seenLabel("2026-12-01T18:10:00Z", now)).toMatch(/^1 Dec, 11:40\spm$/i);
+  });
+  it("counts days in IST, not UTC: 2 Dec 7 pm UTC is already 3 Dec in India", () => {
+    expect(seenLabel("2026-12-02T19:00:00Z", now)).toMatch(/^Today, 12:30\sam$/i);
   });
 });

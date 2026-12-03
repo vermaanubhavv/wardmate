@@ -22,7 +22,8 @@ import OverlayNote from "./overlay-note";
 import SoapNote from "./soap-note";
 import { renderNoteLine } from "./note-line";
 import AntibioticDayToggle from "./antibiotic-day-toggle";
-import SeenAtField from "./seen-at-field";
+import NoteSeenChip from "./note-seen-chip";
+import { getNoteSeenAt } from "@/lib/note-seen-at";
 import { ANTIBIOTIC_DAY_COOKIE, readDayPosition } from "@/lib/antibiotics";
 import { antibioticStarts } from "@/lib/antibiotic-starts";
 import { BackBar } from "@/app/screen-header";
@@ -136,18 +137,7 @@ export default async function ProgressNotePage({ params }: { params: Promise<{ i
 
   const scoreLines = await scoreLinesP;
 
-  // When today's round was actually seen, if the resident set it (patch 0121). Its own small
-  // query, and an error reads as "not set", so the sheet still prints on a database without it.
-  const { data: seenRows } = await supabase
-    .from("entries")
-    .select("recorded_at, note_seen_at")
-    .eq("patient_id", id)
-    .not("note_seen_at", "is", null)
-    .order("recorded_at", { ascending: false })
-    .limit(5);
-  const seenAt =
-    ((seenRows ?? []) as { recorded_at: string; note_seen_at: string }[]).find((r) => istDayKey(r.recorded_at) === todayKey)
-      ?.note_seen_at ?? null;
+  const seenAt = await getNoteSeenAt(supabase, id);
 
   const abxDay = readDayPosition((await cookies()).get(ANTIBIOTIC_DAY_COOKIE)?.value);
   const abxStarts = await antibioticStarts(supabase, id);
@@ -308,7 +298,7 @@ export default async function ProgressNotePage({ params }: { params: Promise<{ i
       </section>
 
       <section className="flex flex-col gap-2 px-4 pb-10 print:hidden">
-        <SeenAtField patientId={id} seenAt={seenAt} />
+        <NoteSeenChip patientId={id} seenAt={seenAt} />
         <AntibioticDayToggle value={abxDay} />
         <CopyNoteButton text={noteText} />
         <PrintButton />

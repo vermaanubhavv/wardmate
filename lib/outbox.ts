@@ -412,7 +412,7 @@ export function body(item: Pending): { body: BodyInit; headers?: Record<string, 
   if (item.kind === "text") {
     return {
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ patient_id: item.patientId, text: item.text }),
+      body: JSON.stringify({ patient_id: item.patientId, text: item.text, recorded_at: item.recordedAt }),
     };
   }
   const form = new FormData();

@@ -10,6 +10,7 @@ import {
   noteRows,
   noteSections,
   recordedAtFrom,
+  entryTimes,
 } from "@/lib/late-dictation";
 import { progressNoteConfigFor } from "@/lib/progress-note-config";
 import { body, type Pending } from "@/lib/outbox";
@@ -115,6 +116,21 @@ describe("recordedAtFrom", () => {
     expect(recordedAtFrom("2026-11-05T05:12:00Z", now)).toBe("2026-11-04T06:00:00.000Z");
     expect(recordedAtFrom("2026-09-01T05:12:00Z", now)).toBe("2026-11-04T06:00:00.000Z");
     expect(recordedAtFrom("garbage", now)).toBe("2026-11-04T06:00:00.000Z");
+  });
+});
+
+describe("entryTimes", () => {
+  const now = Date.parse("2026-11-04T06:00:00Z");
+  it("an entry made on the spot keeps one time", () => {
+    expect(entryTimes(undefined, now)).toEqual({ recorded_at: "2026-11-04T06:00:00.000Z" });
+    expect(entryTimes("2026-11-04T05:59:30Z", now)).toEqual({ recorded_at: "2026-11-04T05:59:30.000Z" });
+  });
+  it("a back-dated entry keeps the real entry time beside it, up to 30 days back", () => {
+    expect(entryTimes("2026-10-20T15:30:00Z", now)).toEqual({
+      recorded_at: "2026-10-20T15:30:00.000Z",
+      processed_at: "2026-11-04T06:00:00.000Z",
+    });
+    expect(entryTimes("2026-09-01T05:12:00Z", now)).toEqual({ recorded_at: "2026-11-04T06:00:00.000Z" });
   });
 });
 

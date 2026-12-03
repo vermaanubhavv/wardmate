@@ -6,6 +6,7 @@ import Mark from "@/app/mark";
 import { ImageIcon, MicIcon, StopIcon } from "@/app/icons";
 import { prepareImageForUpload } from "@/lib/image-for-upload";
 import { useDictation } from "@/lib/use-dictation";
+import SeenAtChip, { useSeenAt } from "@/app/seen-at-chip";
 import { clerkingFormatFor } from "@/lib/specialty/clerking";
 
 /** No one dictates a clerking for 15 minutes on purpose — this is only the "forgotten and left
@@ -47,13 +48,15 @@ export default function CaseHistoryCapture({
   const [showPhotoChoices, setShowPhotoChoices] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
 
-  const { status, recording, message, setMessage, start: startRecording, stop: stopRecording } =
+  const seen = useSeenAt();
+  const { status, recording, message, setMessage, start: startDictation, stop: stopRecording } =
     useDictation({
       kind: "case-history",
       url: "/api/entries/case-history",
       label: "Case history",
       patientId,
       maxSeconds: MAX_SECONDS,
+      fields: seen.fields,
       rejectionMessage: (data) =>
         typeof data.error === "string" ? data.error : "Could not save the case history.",
       onResult: (data) => {
@@ -70,6 +73,11 @@ export default function CaseHistoryCapture({
             : `Saved — ${n} ${n === 1 ? "item" : "items"} recorded, including any plan mentioned.`;
       },
     });
+
+  function startRecording() {
+    seen.start();
+    void startDictation();
+  }
 
   async function uploadPhoto(file: File) {
     setPhotoBusy(true);
@@ -161,9 +169,14 @@ export default function CaseHistoryCapture({
         </button>
 
         {recording && (
-          <p className="mt-2 text-center text-footnote text-critical-fg">
-            Recording — scroll the list as you go. Tap stop when done.
-          </p>
+          <>
+            <p className="mt-2 text-center text-footnote text-critical-fg">
+              Recording — scroll the list as you go. Tap stop when done.
+            </p>
+            <div className="mt-2">
+              <SeenAtChip {...seen.chip} verb="Clerked" />
+            </div>
+          </>
         )}
         {message && <p className="mt-3 text-footnote text-muted">{message}</p>}
       </div>
@@ -211,6 +224,12 @@ export default function CaseHistoryCapture({
           <ImageIcon className="h-[18px] w-[18px]" />
           Add photo
         </button>
+
+        {recording && (
+          <div className="col-span-2">
+            <SeenAtChip {...seen.chip} verb="Clerked" />
+          </div>
+        )}
 
         {showPhotoChoices && (
           <div className="col-span-2 grid grid-cols-2 gap-2.5 rounded-[10px] bg-chip/50 p-2.5">

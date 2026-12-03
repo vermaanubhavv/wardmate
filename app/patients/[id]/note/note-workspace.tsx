@@ -1,5 +1,6 @@
 "use client";
 
+import NoteSeenChip from "./note-seen-chip";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { runOrQueue, type RunResult } from "@/lib/offline-actions";
 import { useRouter } from "next/navigation";
@@ -55,6 +56,7 @@ export default function NoteWorkspace({
   patientId,
   wardId,
   dateLabel,
+  seenAt,
   observations,
   yesterday = [],
   currentMeds,
@@ -68,6 +70,8 @@ export default function NoteWorkspace({
   /** For the drug picker's ward-formulary strengths. */
   wardId: string;
   dateLabel: string;
+  /** When the round was seen, if set (patch 0121) — the "Round seen" chip. */
+  seenAt: string | null;
   observations: NoteObs[];
   /** Yesterday's round, newest value per label — the source for each card's "Same as
    *  yesterday" shortcut, and the grey hint under each vital. */
@@ -631,6 +635,7 @@ export default function NoteWorkspace({
           <p className="mt-2 text-caption leading-[1.45] text-muted">{focus}</p>
         </details>
       )}
+      <NoteSeenChip patientId={patientId} seenAt={seenAt} />
       <StepShell
         kicker={<>Today&rsquo;s note · {dateLabel}</>}
         step={step}

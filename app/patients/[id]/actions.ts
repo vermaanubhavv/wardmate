@@ -8,6 +8,7 @@ import { effectiveUrgency, type Urgency } from "@/lib/urgency";
 import { sendPushTo } from "@/lib/push";
 import { assignedRedJob } from "@/lib/push-digest";
 import { istDayKey } from "@/lib/patient-state";
+import { SEEN_MAX_DAYS } from "@/lib/late-dictation";
 import { extractObservations } from "@/lib/extract";
 import { getWardSpecialtyStored } from "@/lib/ward";
 import { getSpecialtyPack } from "@/lib/specialty";
@@ -609,4 +610,41 @@ export async function deleteTasks(patientId: string, ids: string[]) {
 
   await supabase.from("observations").delete().eq("patient_id", patientId).eq("kind", "plan").in("id", ids);
   revalidateEverywhere(patientId);
+}
+
+/**
+ * Change when an entry was seen — the "Seen" chip on the timeline and the case history. Moves
+ * the entry and every value from it to that time (so they land on that day's note and day
+ * count), and keeps when it was really entered: processed_at is filled with the original time
+ * the first time it is moved, and never overwritten after.
+ */
+export async function setEntrySeenAt(entryId: string, seenAt: string): Promise<{ ok: boolean; error?: string }> {
+  const supabase = await createClient();
+  const user = await getUser();
+  if (!user) return { ok: false, error: "Not signed in." };
+
+  const t = Date.parse(seenAt);
+  const now = Date.now();
+  if (!Number.isFinite(t)) return { ok: false, error: "That isn't a date and time." };
+  if (t > now + 60_000) return { ok: false, error: "That time hasn't happened yet." };
+  if (t < now - SEEN_MAX_DAYS * 864e5) return { ok: false, error: `Pick a time in the last ${SEEN_MAX_DAYS} days.` };
+  const recorded_at = new Date(t).toISOString();
+
+  const { data: entry } = await supabase
+    .from("entries")
+    .select("id, patient_id, recorded_at, processed_at")
+    .eq("id", entryId)
+    .maybeSingle();
+  if (!entry) return { ok: false, error: "Entry not found." };
+
+  const { error } = await supabase
+    .from("entries")
+    .update({ recorded_at, processed_at: entry.processed_at ?? entry.recorded_at })
+    .eq("id", entryId);
+  if (error) return { ok: false, error: "Couldn't change the time. Try again." };
+  const { error: obsError } = await supabase.from("observations").update({ recorded_at }).eq("entry_id", entryId);
+  if (obsError) return { ok: false, error: "Moved the entry, but not all its values. Try again." };
+
+  revalidatePatient(entry.patient_id as string, `/patients/${entry.patient_id}/note`, `/patients/${entry.patient_id}/case-history`);
+  return { ok: true };
 }
