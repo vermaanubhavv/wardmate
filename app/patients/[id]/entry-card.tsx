@@ -1,6 +1,8 @@
 "use client";
 
 import { ConfirmSubmit } from "../../action-sheet";
+import EntrySeenChip from "./entry-seen-chip";
+import { dateTime } from "@/lib/format-date";
 import Link from "next/link";
 import { useState } from "react";
 import { mergeLabelValue } from "@/lib/patients";
@@ -115,6 +117,8 @@ export default function EntryCard({
   entryId,
   patientId,
   time,
+  recordedAt,
+  enteredAt,
   transcript,
   heard,
   photoUrl,
@@ -131,6 +135,10 @@ export default function EntryCard({
   patientId: string;
   /** Preformatted on the server, so the markup cannot disagree between server and browser. */
   time: string;
+  /** When it was seen (entries.recorded_at) — shown as the "Seen" chip, which moves it. */
+  recordedAt?: string;
+  /** When it was really entered, when that differs (entries.processed_at). */
+  enteredAt?: string | null;
   transcript: string | null;
   /** What was first heard, when the words shown are not what came back from the engine. */
   heard?: string | null;
@@ -197,11 +205,19 @@ export default function EntryCard({
       </summary>
 
       <div className={embedded ? "px-4 pb-3 pt-3" : "px-4 pb-3"}>
-        {embedded && (
-          <p className="mb-1 text-caption2 uppercase tracking-wide text-muted">
-            {time}
-            {by && <> · {by}</>}
-          </p>
+        {recordedAt ? (
+          <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <EntrySeenChip entryId={entryId} recordedAt={recordedAt} />
+            {enteredAt && <span className="text-footnote tabular-nums text-muted">entered {dateTime(enteredAt)}</span>}
+            {embedded && by && <span className="text-caption2 uppercase tracking-wide text-muted">{by}</span>}
+          </div>
+        ) : (
+          embedded && (
+            <p className="mb-1 text-caption2 uppercase tracking-wide text-muted">
+              {time}
+              {by && <> · {by}</>}
+            </p>
+          )
         )}
         {values.length === 0 ? (
           <p className="text-subhead text-muted">

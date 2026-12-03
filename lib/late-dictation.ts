@@ -1,5 +1,7 @@
 import { SHARED_VITALS, vitalKey, type ProgressNoteConfig } from "@/lib/progress-note-config";
 import type { DischargeDraft, DischargeSectionId } from "@/lib/discharge-entities";
+import { SEEN_MAX_DAYS } from "@/lib/format-date";
+export { SEEN_MAX_DAYS };
 
 /**
  * "Record now, process later" for the live dictation panel (note, discharge, clerking).
@@ -185,9 +187,22 @@ export const wardTime = (iso: string) =>
   new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
 
 /** A recording time the phone sent, trusted only within reason: never in the future (a wrong
- *  clock), never older than a week (a lost phone found later is a new conversation). */
-export function recordedAtFrom(raw: unknown, now = Date.now()): string {
+ *  clock), never older than `maxDays` (a week for a queued take: a lost phone found later is a
+ *  new conversation). */
+export function recordedAtFrom(raw: unknown, now = Date.now(), maxDays = 7): string {
   const t = Date.parse(String(raw ?? ""));
-  if (!Number.isFinite(t) || t > now || t < now - 7 * 864e5) return new Date(now).toISOString();
-  return new Date(t).toISOString();
+  if (!Number.isFinite(t) || t > now + 60_000 || t < now - maxDays * 864e5) return new Date(now).toISOString();
+  return new Date(Math.min(t, now)).toISOString();
+}
+
+
+/**
+ * The two times an entry is stored with: `recorded_at`, when it was seen or said (what the
+ * timeline, the day's note and every day count go by), and — only when that is more than a
+ * couple of minutes back — `processed_at`, when it was actually entered. The real entry time is
+ * never lost; an entry made on the spot keeps just the one.
+ */
+export function entryTimes(raw: unknown, now = Date.now()): { recorded_at: string; processed_at?: string } {
+  const recorded_at = recordedAtFrom(raw, now, SEEN_MAX_DAYS);
+  return now - Date.parse(recorded_at) > 120_000 ? { recorded_at, processed_at: new Date(now).toISOString() } : { recorded_at };
 }

@@ -11,6 +11,7 @@ import { insertBedMarks, parseBedMarks } from "@/lib/bed-marks";
 import { getCurrentWard, getActivePatients, getWardPack } from "@/lib/ward";
 import { readReceipt, saveReceipt } from "@/lib/dictation-receipt";
 import { tagRequest, log } from "@/lib/observability";
+import { entryTimes } from "@/lib/late-dictation";
 
 /**
  * A whole round, dictated in one go. Produces a DRAFT and writes nothing to any patient.
@@ -110,20 +111,23 @@ export async function POST(request: Request) {
     if (!uploadError) audioPath = path;
   }
 
-  const { data: dictation, error } = await supabase
-    .from("round_dictations")
-    .insert({
-      ward_id: ward.id,
-      author_id: user.id,
-      transcript,
-      audio_path: audioPath,
-      stt_provider: spoken ? STT_PROVIDER : null,
-      stt_model: spoken ? STT_MODEL : null,
-      raw: read.raw as never,
-      model: read.model,
-    })
-    .select("id")
-    .single();
+  const draftRow = {
+    ward_id: ward.id,
+    author_id: user.id,
+    transcript,
+    audio_path: audioPath,
+    stt_provider: spoken ? STT_PROVIDER : null,
+    stt_model: spoken ? STT_MODEL : null,
+    raw: read.raw as never,
+    model: read.model,
+  };
+  // When the round was seen (the "Seen" chip). A database without 0122 still saves the draft,
+  // filed later at the moment it was recorded instead.
+  const seen = { recorded_at: entryTimes(form.get("recorded_at")).recorded_at };
+  let ins = await supabase.from("round_dictations").insert({ ...draftRow, ...seen }).select("id").single();
+  if (ins.error && /recorded_at/.test(ins.error.message))
+    ins = await supabase.from("round_dictations").insert(draftRow).select("id").single();
+  const { data: dictation, error } = ins;
 
   if (error || !dictation) {
     return NextResponse.json(

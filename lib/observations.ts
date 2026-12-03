@@ -33,7 +33,7 @@ export async function insertObservations(
   patientId: string,
   patient: DayPatient,
   observations: ExtractedObservation[],
-  opts: { forceConfirm?: boolean; verb?: "said" | "wrote" } = {}
+  opts: { forceConfirm?: boolean; verb?: "said" | "wrote"; recordedAt?: string } = {}
 ): Promise<string | null> {
   if (observations.length === 0) return null;
   const rows = observations.map((o) => ({
@@ -51,6 +51,8 @@ export async function insertObservations(
     task_open: o.task_open ?? null,
     task_category: o.task_category ?? null,
     conflict_note: dayConflict(o, patient, opts.verb),
+    // Timed with their entry (when seen), not when the row was written.
+    ...(opts.recordedAt ? { recorded_at: opts.recordedAt } : {}),
   }));
   const { error } = await supabase.from("observations").insert(rows);
   return error?.message ?? null;

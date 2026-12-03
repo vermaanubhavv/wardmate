@@ -10,6 +10,7 @@ import { medPresetsFor, progressNoteConfigFor, sectionsForPatient } from "@/lib/
 import { matchDischargeTemplateFor } from "@/lib/specialty/discharge";
 import { shortDate } from "@/lib/format-date";
 import { BackBar } from "@/app/screen-header";
+import { getNoteSeenAt } from "@/lib/note-seen-at";
 
 /**
  * Build today's progress note as a card stack — one pass through the sheet's own lines, mostly
@@ -126,6 +127,7 @@ export default async function BuildNotePage({ params }: { params: Promise<{ id: 
         patientId={id}
         wardId={patient.ward_id}
         dateLabel={dateLabel}
+        seenAt={await getNoteSeenAt(supabase, id)}
         observations={observations}
         yesterday={yesterday}
         currentMeds={currentMeds}

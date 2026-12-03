@@ -11,6 +11,7 @@ import { claimPhotoRead } from "@/lib/photo-cap";
 import { getWardPack } from "@/lib/ward";
 import { getTemplateForPatient } from "@/lib/templates";
 import { ENTRY_PATIENT_COLUMNS, storeExtractedEntry } from "@/lib/store-entry";
+import { entryTimes } from "@/lib/late-dictation";
 import { readReceipt, saveReceipt } from "@/lib/dictation-receipt";
 import { readImage } from "@/lib/image-upload";
 import type { ImageType } from "@/lib/model";
@@ -40,6 +41,8 @@ export async function POST(request: Request) {
   const photo = form.get("photo");
   const audio = form.get("audio");
   const clientUuid = String(form.get("client_uuid") ?? "") || null;
+  // When the patient was clerked — the "Seen" chip on the recording sheet.
+  const times = entryTimes(form.get("recorded_at"));
 
   if (!patientId) return NextResponse.json({ error: "No patient." }, { status: 400 });
   if (!(photo instanceof Blob) && !(audio instanceof Blob)) {
@@ -179,6 +182,7 @@ export async function POST(request: Request) {
         is_case_history: true,
         transcript,
         ...insertFields,
+        ...times,
         extraction_error: e instanceof Error ? e.message : String(e),
       })
       .select("id")
@@ -202,7 +206,7 @@ export async function POST(request: Request) {
     pack: await packP,
     extraction,
     transcript,
-    row: { is_case_history: true, transcript, ...insertFields },
+    row: { is_case_history: true, transcript, ...insertFields, ...times },
     observationOpts: { forceConfirm },
     // The photo itself, kept as evidence for exactly the reason lab photos are — see the branch
     // above. Uploaded after the entry exists so the stored file can be named after it.

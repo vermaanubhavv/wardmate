@@ -9,6 +9,7 @@ import type { DraftSegment } from "@/lib/round-draft";
 import { applyProcedureDone } from "@/lib/apply-procedure-done";
 import { getWardPack } from "@/lib/ward";
 import { pinnedBedRoundEnabled } from "@/lib/bed-marks";
+import { entryTimes } from "@/lib/late-dictation";
 
 /**
  * Writes the segments the resident approved, and only those.
@@ -27,11 +28,16 @@ export async function applyRound(formData: FormData) {
 
   const { data: dictation } = await supabase
     .from("round_dictations")
-    .select("id, ward_id, transcript, audio_path, raw, status")
+    // "*" so recorded_at (patch 0122) is read where it exists without failing where it does not.
+    .select("*")
     .eq("id", dictationId)
     .maybeSingle();
 
   if (!dictation || dictation.status !== "draft") return;
+
+  // Filed at when the round was seen — the "Seen" chip, else when it was recorded — never at
+  // the moment this review was saved; that moment is kept beside it as processed_at.
+  const times = entryTimes(dictation.recorded_at ?? dictation.created_at);
 
   const segments = ((dictation.raw as { segments?: DraftSegment[] } | null)?.segments ??
     []) as DraftSegment[];
@@ -67,6 +73,7 @@ export async function applyRound(formData: FormData) {
         extraction_error: segment.extraction_failed
           ? "Values could not be read when this round was dictated. Re-read to try again."
           : null,
+        ...times,
       })
       .select("id")
       .single();
@@ -97,6 +104,7 @@ export async function applyRound(formData: FormData) {
       conflict_note: segment.uncertain
         ? "Dictated for the whole round and flagged as unclear — check this is the right patient."
         : null,
+      recorded_at: times.recorded_at,
     }));
 
     if (rows.length > 0) await supabase.from("observations").insert(rows);
@@ -122,6 +130,7 @@ export async function applyRound(formData: FormData) {
       source: "voice",
       transcript: dictation.transcript,
       audio_path: dictation.audio_path,
+      ...times,
     });
     revalidatePath(`/patients/${wholePatient}`);
   }

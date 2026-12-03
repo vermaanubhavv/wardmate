@@ -40,3 +40,17 @@ export function fromIstInput(value: string): string | null {
   const t = Date.parse(`${value}:00+05:30`);
   return Number.isNaN(t) ? null : new Date(t).toISOString();
 }
+
+/** The "Seen" chip's words for a moment: "Today, 9:30 am", "Yesterday, 8:00 pm", "1 Dec, 11:40 pm" —
+ *  days counted in IST. */
+export function seenLabel(iso: string, now: number = Date.now()): string {
+  const day = toIstInput(iso).slice(0, 10);
+  const today = toIstInput(new Date(now).toISOString()).slice(0, 10);
+  const yesterday = toIstInput(new Date(now - 864e5).toISOString()).slice(0, 10);
+  const time = new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
+  const d = day === today ? "Today" : day === yesterday ? "Yesterday" : shortDate(iso);
+  return `${d}, ${time}`;
+}
+
+/** How far back a resident may set when an entry was seen ("Seen" chip, timeline edit). */
+export const SEEN_MAX_DAYS = 30;

@@ -10,6 +10,7 @@ import { correctTranscript } from "@/lib/glossary";
 import { getTemplateForPatient } from "@/lib/templates";
 import { getPublishedProtocolContext } from "@/lib/protocols";
 import { ENTRY_PATIENT_COLUMNS, storeExtractedEntry } from "@/lib/store-entry";
+import { entryTimes } from "@/lib/late-dictation";
 import { readReceipt, saveReceipt } from "@/lib/dictation-receipt";
 import { tagRequest, log } from "@/lib/observability";
 
@@ -30,6 +31,8 @@ export async function POST(request: Request) {
   const patientId = String(form.get("patient_id") ?? "");
   const audio = form.get("audio");
   const clientUuid = String(form.get("client_uuid") ?? "") || null;
+  // When it was seen — the "Seen" chip, or the moment recording started (see lib/late-dictation.ts).
+  const times = entryTimes(form.get("recorded_at"));
 
   if (!patientId) return NextResponse.json({ error: "No patient." }, { status: 400 });
   if (!(audio instanceof Blob) || audio.size === 0) {
@@ -128,6 +131,7 @@ export async function POST(request: Request) {
         stt_provider: STT_PROVIDER,
         stt_model: STT_MODEL,
         extraction_error: e instanceof Error ? e.message : String(e),
+        ...times,
       })
       .select("id")
       .single();
@@ -160,6 +164,7 @@ export async function POST(request: Request) {
       stt_model: STT_MODEL,
       extraction_model: extraction.model,
       matched_protocol_ids: extraction.matchedProtocolIds,
+      ...times,
     },
   });
   if (entryId instanceof Response) return entryId;

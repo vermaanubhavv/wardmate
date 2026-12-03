@@ -5,6 +5,7 @@ import { MicIcon } from "../icons";
 import Mark from "../mark";
 import RecordingSheet, { HeardBox } from "../recording-sheet";
 import { useDictation } from "@/lib/use-dictation";
+import { useSeenAt } from "@/app/seen-at-chip";
 import { useLiveWords } from "@/lib/stt/use-live-words";
 
 /** The bedside button's limit, not the round's: this is one patient. */
@@ -19,12 +20,14 @@ const MAX_SECONDS = 180;
  */
 export default function RowMic({ patientId, bed, name }: { patientId: string; bed: string; name: string }) {
   const router = useRouter();
+  const seen = useSeenAt();
   const { status, seconds, message, setMessage, stream, start, stop, discard } = useDictation({
     kind: "bedside",
     url: "/api/entries/voice",
     label: `Bed ${bed} dictation`,
     patientId,
     maxSeconds: MAX_SECONDS,
+    fields: seen.fields,
     onResult: (data) => {
       // The page offers Undo for a short while, keyed by the entry just made.
       const entry = typeof data.entry_id === "string" ? `?undo=${data.entry_id}` : "";
@@ -38,7 +41,10 @@ export default function RowMic({ patientId, bed, name }: { patientId: string; be
     <>
       <button
         type="button"
-        onClick={() => void start()}
+        onClick={() => {
+          seen.start();
+          void start();
+        }}
         disabled={status !== "idle"}
         aria-label={`Dictate for bed ${bed}`}
         className="grid h-11 w-11 place-items-center text-accent active:opacity-60 disabled:opacity-60"
@@ -56,6 +62,7 @@ export default function RowMic({ patientId, bed, name }: { patientId: string; be
           note="Saved to this patient when you tap Done. Numbers and drugs stay amber until confirmed."
           onDiscard={discard}
           onDone={stop}
+          seen={seen.chip}
         >
           <HeardBox>
             {heard ? (

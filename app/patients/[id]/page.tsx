@@ -887,9 +887,11 @@ export default async function PatientPage({
                                 patientId={patient.id}
                                 time={
                                   entry.processed_at
-                                    ? `recorded ${wardTime(entry.recorded_at)}, processed ${wardTime(entry.processed_at)}`
+                                    ? `seen ${wardTime(entry.recorded_at)}, entered ${dateTime(entry.processed_at)}`
                                     : wardTime(entry.recorded_at)
                                 }
+                                recordedAt={entry.recorded_at}
+                  enteredAt={entry.processed_at}
                                 transcript={entry.transcript}
                                 heard={entry.original_transcript}
                                 photoUrl={
@@ -1231,9 +1233,11 @@ function CaseHistorySection({
                   patientId={patientId}
                   time={
                     entry.processed_at
-                      ? `${shortDate(entry.recorded_at)}, processed ${wardTime(entry.processed_at)}`
+                      ? `${shortDate(entry.recorded_at)}, entered ${dateTime(entry.processed_at)}`
                       : shortDate(entry.recorded_at)
                   }
+                  recordedAt={entry.recorded_at}
+                  enteredAt={entry.processed_at}
                   transcript={entry.transcript}
                   heard={entry.original_transcript}
                   photoUrl={entry.photo_path ? (photoUrls.get(entry.photo_path) ?? null) : null}
