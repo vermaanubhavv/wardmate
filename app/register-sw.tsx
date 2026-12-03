@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { clearLocalDischarge } from "@/lib/discharge-local";
 
 /** Tells the phone's browser about /sw.js, which is what makes "Add to Home Screen" work. */
 export default function RegisterSW() {
@@ -23,6 +24,23 @@ export default function RegisterSW() {
       // Not being installable is not worth breaking the page over.
     });
 
+    // The worker erases this phone's saved screens once it has gone 48 hours without reaching
+    // WardMate (OFFLINE_LIMIT_MS in public/sw.js), and leaves a mark saying when. The discharge
+    // sections kept in this page's own storage go with them — the worker cannot reach those.
+    const eraseIfWiped = () =>
+      caches
+        .match("/__wm-wiped")
+        .then((mark) => mark?.text())
+        .then((wipedAt) => {
+          if (!wipedAt || localStorage.getItem("wm-wipe-seen") === wipedAt) return;
+          clearLocalDischarge();
+          localStorage.setItem("wm-wipe-seen", wipedAt);
+        })
+        .catch(() => {});
+    void eraseIfWiped();
+    const onVisible = () => document.visibilityState === "visible" && void eraseIfWiped();
+    document.addEventListener("visibilitychange", onVisible);
+
     // Being on /login means there is no session, so any ward screens sitting in the offline
     // cache belong to somebody who has signed out. A shared phone must not keep them.
     if (window.location.pathname.startsWith("/login")) {
@@ -30,6 +48,7 @@ export default function RegisterSW() {
         .then((reg) => reg.active?.postMessage("clear-pages"))
         .catch(() => {});
     }
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
   return null;
 }

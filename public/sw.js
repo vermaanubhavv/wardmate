@@ -41,6 +41,57 @@ const RECENT_MS = 5 * 60_000;
 // worker forgets it and falls back to the network-first path, which is never wrong.
 let lastWriteAt = 0;
 
+// A phone that has not reached WardMate for this long gives up its saved screens. They are
+// patient records, kept so a ward with no signal is workable — not kept for ever on a phone
+// that has left the ward, been lost, or been handed on. Recordings and notes still waiting to
+// be sent are NOT touched: those exist nowhere else.
+const OFFLINE_LIMIT_MS = 48 * 60 * 60_000;
+// Two small marks kept beside the app shell, where "clear-pages" does not reach: when the phone
+// last got an answer from the server, and when its screens were last erased for going without
+// one. The page reads the second to erase what it keeps itself (app/register-sw.tsx).
+const LAST_ONLINE = "/__wm-last-online";
+const WIPED = "/__wm-wiped";
+let lastOnlineAt = null; // read from the mark the first time it is needed
+let lastOnlineWritten = 0;
+
+const readMark = (name) =>
+  caches
+    .open(SHELL)
+    .then((c) => c.match(name))
+    .then((hit) => (hit ? hit.text() : null))
+    .then((text) => (text && Number.isFinite(Number(text)) ? Number(text) : null))
+    .catch(() => null);
+const writeMark = (name, at) =>
+  caches
+    .open(SHELL)
+    .then((c) => c.put(name, new Response(String(at))))
+    .catch(() => {});
+
+/** True when the saved screens are too old to show; erases them the first time it finds so. */
+async function longOffline() {
+  if (lastOnlineAt === null) lastOnlineAt = await readMark(LAST_ONLINE);
+  // No mark: a phone that has never had this worker. Its clock starts now.
+  if (lastOnlineAt === null) {
+    lastOnlineAt = Date.now();
+    await writeMark(LAST_ONLINE, lastOnlineAt);
+    return false;
+  }
+  if (Date.now() - lastOnlineAt <= OFFLINE_LIMIT_MS) return false;
+  if (await caches.has(PAGES)) {
+    await caches.delete(PAGES);
+    await writeMark(WIPED, Date.now());
+  }
+  return true;
+}
+
+/** The server answered. Written to disk at most once a minute; every tap would be wasteful. */
+function reachedServer() {
+  lastOnlineAt = Date.now();
+  if (lastOnlineAt - lastOnlineWritten < 60_000) return;
+  lastOnlineWritten = lastOnlineAt;
+  writeMark(LAST_ONLINE, lastOnlineAt);
+}
+
 const ASSETS = ["/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -136,11 +187,13 @@ self.addEventListener("fetch", (event) => {
   // fresher copy arrived, and an old copy is never handed back in its place. A fetch follows
   // redirects, so a session that has ended comes back as the sign-in page — never saved.
   if (request.headers.has("X-WM-Keep")) {
-    const kept = fetch(request);
+    // Anything too old goes before anything new is saved beside it.
+    const kept = longOffline().then(() => fetch(request));
     // The worker must stay alive until the copy is written, not just until it is answered.
     event.waitUntil(
       kept
         .then((res) => {
+          reachedServer();
           if (res.ok && !res.redirected) return caches.open(PAGES).then((c) => c.put(url.toString(), res.clone()));
         })
         .catch(() => {})
@@ -186,7 +239,12 @@ self.addEventListener("fetch", (event) => {
   if (isDocument || isPayload) {
     const patience = Date.now() < slowUntil ? SLOW_PATIENCE_MS : PATIENCE_MS;
     const startedAt = Date.now();
-    const network = fetch(request).then((res) => {
+    // Settled before any saved copy is looked for and before this request can count as
+    // reaching the server: a phone back from two days without signal erases first.
+    const stale = longOffline();
+    const network = fetch(request).then(async (res) => {
+      await stale;
+      reachedServer();
       const took = Date.now() - startedAt;
       if (took > patience) slowUntil = Date.now() + SLOW_WINDOW_MS;
       else if (took < SLOW_PATIENCE_MS) slowUntil = 0;
@@ -224,7 +282,7 @@ self.addEventListener("fetch", (event) => {
     // would only return one to a request carrying the identical RSC header. Without it the
     // entries are written and then never found again — offline support that silently does
     // nothing, which is worse than none, because it is only discovered on a ward with no signal.
-    const saved = () => caches.match(key, { ignoreVary: isPayload });
+    const saved = () => stale.then(() => caches.match(key, { ignoreVary: isPayload }));
 
     // Tells the screen whether what it is about to draw is live. A payload's page already
     // exists, so it gets a message. A document's page does not exist yet, so a saved one is
@@ -281,14 +339,18 @@ self.addEventListener("fetch", (event) => {
 
           // Never seen this screen before, and no signal to fetch it. Say so rather than
           // showing the browser's own error, which reads like the app is broken.
+          const erased = await stale;
           return new Response(
             `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
              <style>body{font:17px -apple-system,system-ui,sans-serif;margin:0;padding:24px;
              background:#f2f2f7;color:#000}h1{font-size:22px;margin:0 0 8px}
              p{color:#8e8e93;margin:0 0 16px;line-height:1.4}a{color:#ff3b30;text-decoration:none}</style>
              <h1>No signal</h1>
-             <p>This screen has not been opened on this phone yet, so there is nothing saved to
-             show. Anything you have recorded is still safe and will be sent when you are back
+             <p>${
+               erased
+                 ? "This phone has not reached WardMate for 48 hours, so the patient screens saved on it have been erased."
+                 : "This screen has not been opened on this phone yet, so there is nothing saved to show."
+             } Anything you have recorded is still safe and will be sent when you are back
              online.</p>
              <p><a href="/">Go to the ward</a></p>`,
             { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } }

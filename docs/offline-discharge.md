@@ -78,6 +78,30 @@ patient whose screen the phone never fetched.
 - The native apps get this with no rebuild: both are the live site in a web view
   (`capacitor.config.ts`), and the same service worker runs in them.
 
+## What a phone keeps, and for how long
+
+- **Saved screens are erased after 48 hours without reaching WardMate** (`OFFLINE_LIMIT_MS` in
+  `public/sw.js`). The worker notes each time the server answers; a phone that has gone 48 hours
+  without one erases its saved screens the next time one is asked for, before showing anything,
+  and says why. The page then erases the discharge sections it keeps itself
+  (`app/register-sw.tsx`, `lib/discharge-local.ts`).
+- **Recordings, notes and edits still waiting to be sent are never erased by this.** They exist
+  nowhere else.
+- Sign-out erases all of it, as before.
+- Not done: an app lock (Face ID, fingerprint or passcode to open the app). Without it, an
+  unlocked phone shows the saved ward to whoever holds it for up to 48 hours. Encrypting the
+  stores with a key kept on the same phone would not change that; it is worth doing only with
+  the key released by the app lock. Both need native work and an app rebuild.
+
+## Data use
+
+- Live dictation streams at 16 kHz instead of the microphone's 48 (`lib/stt/downsample.ts`):
+  about 1.9 MB a minute instead of 5.8. Compressed streaming is not possible on iPhone, which
+  is why it is raw sound at all.
+- Every recorder asks for 32 kbps (pull request #257, on `main`'s side, not this branch).
+- Not done: shrinking photos before upload (needs a reading-accuracy check on real register
+  pages), and having the ward sync fetch only what changed.
+
 ## Before this merges
 
 Nothing below has been done; a cloud session has no database and no phone.
@@ -95,6 +119,8 @@ Nothing below has been done; a cloud session has no database and no phone.
   phone". Aeroplane mode, then open a patient never opened before, and their discharge.
 - Check the unit owner's access log shows no rows from that background saving, and still shows
   one when a patient is actually opened.
+- Do a live dictation with drug names and numbers and compare it with one from the live site:
+  the 16 kHz stream should transcribe the same.
 - Watch data use on a weak connection: the first save of a 30-bed ward is about 60 screens.
 
 ## Where the rules come from
