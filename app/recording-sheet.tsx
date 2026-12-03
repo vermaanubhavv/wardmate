@@ -48,7 +48,7 @@ export default function RecordingSheet({
   onResume?: () => void;
   /** The "Seen" chip: when this was actually seen, sent with the recording. Left out where
    *  the recording is not a patient entry. */
-  seen?: { value: string | null; onChange: (iso: string | null) => void; verb?: string };
+  seen?: { value: string | null; onChange: (iso: string | null) => void };
   children?: React.ReactNode;
 }) {
   const levels = useLevels(stream);
@@ -116,7 +116,7 @@ export default function RecordingSheet({
           })}
         </div>
 
-        {seen && <SeenAtChip value={seen.value} onChange={seen.onChange} verb={seen.verb} />}
+        {seen && <SeenAtChip value={seen.value} onChange={seen.onChange} />}
 
         {children}
 

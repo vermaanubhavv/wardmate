@@ -114,7 +114,7 @@ export default function RoundRecorder({ unitName, beds }: { unitName: string; be
         <RecordingSheet
           status={status}
           title={`${unitName} round`}
-          seen={{ ...seen.chip, verb: "Round seen" }}
+          seen={seen.chip}
           subtitle={beds?.length ? "Tap the bed you are at, or say its number." : "Say the bed number before each patient."}
           seconds={seconds}
           maxSeconds={MAX_SECONDS}

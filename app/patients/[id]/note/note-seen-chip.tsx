@@ -14,7 +14,6 @@ export default function NoteSeenChip({ patientId, seenAt }: { patientId: string;
   return (
     <div className="flex flex-col gap-1">
       <SeenAtChip
-        verb="Round seen"
         value={value}
         disabled={pending}
         onChange={(iso) => {

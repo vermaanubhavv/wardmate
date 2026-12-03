@@ -7,6 +7,7 @@ import { ImageIcon, MicIcon, StopIcon } from "@/app/icons";
 import { prepareImageForUpload } from "@/lib/image-for-upload";
 import { useDictation } from "@/lib/use-dictation";
 import SeenAtChip, { useSeenAt } from "@/app/seen-at-chip";
+import EntrySeenChip from "./entry-seen-chip";
 import { clerkingFormatFor } from "@/lib/specialty/clerking";
 
 /** No one dictates a clerking for 15 minutes on purpose — this is only the "forgotten and left
@@ -47,6 +48,8 @@ export default function CaseHistoryCapture({
 
   const [showPhotoChoices, setShowPhotoChoices] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
+  // The photographed history just saved, for its time chip (changed after, not before).
+  const [photoRead, setPhotoRead] = useState<{ entryId: string; at: string } | null>(null);
 
   const seen = useSeenAt();
   const { status, recording, message, setMessage, start: startDictation, stop: stopRecording } =
@@ -75,6 +78,7 @@ export default function CaseHistoryCapture({
     });
 
   function startRecording() {
+    setPhotoRead(null);
     seen.start();
     void startDictation();
   }
@@ -82,6 +86,7 @@ export default function CaseHistoryCapture({
   async function uploadPhoto(file: File) {
     setPhotoBusy(true);
     setMessage(null);
+    setPhotoRead(null);
     try {
       // A library image can be HEIC or too large for the request. The camera and library paths
       // meet here so they receive the same conversion and the server always sees a supported
@@ -100,6 +105,7 @@ export default function CaseHistoryCapture({
         setMessage(data.error ?? "Could not save the case history.");
         return;
       }
+      if (typeof data.entry_id === "string") setPhotoRead({ entryId: data.entry_id, at: new Date().toISOString() });
       const n = data.observations?.length ?? 0;
       setMessage(
         data.error ??
@@ -174,11 +180,16 @@ export default function CaseHistoryCapture({
               Recording — scroll the list as you go. Tap stop when done.
             </p>
             <div className="mt-2">
-              <SeenAtChip {...seen.chip} verb="Clerked" />
+              <SeenAtChip {...seen.chip} />
             </div>
           </>
         )}
         {message && <p className="mt-3 text-footnote text-muted">{message}</p>}
+        {photoRead && (
+          <div className="mt-2">
+            <EntrySeenChip key={photoRead.entryId} entryId={photoRead.entryId} recordedAt={photoRead.at} />
+          </div>
+        )}
       </div>
     );
   }
@@ -227,7 +238,7 @@ export default function CaseHistoryCapture({
 
         {recording && (
           <div className="col-span-2">
-            <SeenAtChip {...seen.chip} verb="Clerked" />
+            <SeenAtChip {...seen.chip} />
           </div>
         )}
 
@@ -281,6 +292,11 @@ export default function CaseHistoryCapture({
       </div>
 
       {message && <p className="mt-3 text-footnote text-muted">{message}</p>}
+        {photoRead && (
+          <div className="mt-2">
+            <EntrySeenChip key={photoRead.entryId} entryId={photoRead.entryId} recordedAt={photoRead.at} />
+          </div>
+        )}
 
     </div>
   );

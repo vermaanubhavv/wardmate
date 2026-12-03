@@ -16,19 +16,17 @@ function istAt(hour: number, daysBack: number, now: number): string {
 }
 
 /**
- * "Seen today, 9:30 am" — when an entry was actually seen or done, set before (or after) it is
+ * "Today at 9:30 am" — when an entry was actually seen or done, set before (or after) it is
  * saved, because a patient is often seen at one time and entered later. A tap opens the usual
  * answers, with the phone's own picker for anything else. `value` null means "now".
  */
 export default function SeenAtChip({
   value,
   onChange,
-  verb = "Seen",
   disabled = false,
 }: {
   value: string | null;
   onChange: (iso: string | null) => void;
-  verb?: string;
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -39,7 +37,7 @@ export default function SeenAtChip({
   const [now, setNow] = useState(() => Date.now());
 
   const options: { label: string; iso: string | null; hint: string }[] = [
-    { label: "Now", iso: null, hint: seenLabel(new Date(now).toISOString(), now).split(", ")[1] },
+    { label: "Now", iso: null, hint: seenLabel(new Date(now).toISOString(), now).split(" at ")[1] },
   ];
   const morning = istAt(MORNING_ROUND_HOUR, 0, now);
   if (Date.parse(morning) < now) options.push({ label: "This morning’s round", iso: morning, hint: seenLabel(morning, now) });
@@ -64,6 +62,7 @@ export default function SeenAtChip({
         type="button"
         disabled={disabled}
         aria-expanded={open}
+        aria-label={`When this was seen: ${seenLabel(value ?? new Date(now).toISOString(), now)}. Change`}
         onClick={() => {
           setNow(Date.now());
           setOpen((o) => !o);
@@ -71,7 +70,7 @@ export default function SeenAtChip({
         className="tap inline-flex items-center gap-1.5 rounded-full border border-accent bg-card px-3 py-1.5 text-subhead font-semibold tabular-nums text-accent active:opacity-70 disabled:opacity-50"
       >
         <Clock className="h-4 w-4" strokeWidth={2} aria-hidden />
-        {verb} {value ? seenLabel(value, now).replace(/^Today|^Yesterday/, (w) => w.toLowerCase()) : "now"}
+        {seenLabel(value ?? new Date(now).toISOString(), now)}
       </button>
 
       {open && (

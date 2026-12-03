@@ -5,6 +5,7 @@ import { ImageIcon } from "@/app/icons";
 import Mark from "@/app/mark";
 import { useRouter } from "next/navigation";
 import { queueItem } from "@/lib/outbox";
+import EntrySeenChip from "./entry-seen-chip";
 
 /**
  * Opens the phone camera directly at a lab report or a bedside observation chart / monitor.
@@ -17,10 +18,14 @@ export default function PhotoButton({ patientId, labelled = false }: { patientId
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // The photo just read, for its time chip: read the moment it is taken, so its time is
+  // changed here afterwards rather than with an extra step before the camera.
+  const [read, setRead] = useState<{ entryId: string; at: string } | null>(null);
 
   async function upload(file: File) {
     setBusy(true);
     setMessage(null);
+    setRead(null);
 
     // No signal: the photo waits on this phone beside the recordings and is read when the
     // connection bar sends it. Its values then land on the To check list as usual.
@@ -45,6 +50,7 @@ export default function PhotoButton({ patientId, labelled = false }: { patientId
         return;
       }
 
+      if (typeof data.entry_id === "string") setRead({ entryId: data.entry_id, at: new Date().toISOString() });
       const n = data.values?.length ?? 0;
       setMessage(
         data.error ??
@@ -92,14 +98,22 @@ export default function PhotoButton({ patientId, labelled = false }: { patientId
       {/* Hung above the bar (BottomBar's inner row is the positioned parent) so a sentence does
           not stretch the row the icon sits in. */}
       {message && (
-        <button
-          type="button"
-          role="status"
-          onClick={() => setMessage(null)}
-          className="absolute inset-x-0 bottom-full mb-3 rounded-lg bg-card px-3 py-2 text-center text-footnote text-muted shadow-sm"
-        >
-          {message} <span className="text-accent">OK</span>
-        </button>
+        <div className="absolute inset-x-0 bottom-full mb-3 flex flex-col gap-2 rounded-lg bg-card px-3 py-2 text-footnote text-muted shadow-sm">
+          <p role="status" className="text-center">{message}</p>
+          <div className="flex items-start justify-between gap-2">
+            {read ? <EntrySeenChip key={read.entryId} entryId={read.entryId} recordedAt={read.at} /> : <span />}
+            <button
+              type="button"
+              onClick={() => {
+                setMessage(null);
+                setRead(null);
+              }}
+              className="tap shrink-0 px-1 py-1.5 font-semibold text-accent"
+            >
+              OK
+            </button>
+          </div>
+        </div>
       )}
     </>
   );
