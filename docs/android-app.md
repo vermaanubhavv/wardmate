@@ -101,3 +101,17 @@ Only for things baked into the `.apk`: the app icon and splash (`assets/`, regen
 `npx @capacitor/assets generate --android --androidProject android`), the permissions in
 `android/app/src/main/AndroidManifest.xml`, `capacitor.config.ts`, and the Capacitor/Gradle
 versions themselves. Everything else is a deploy.
+
+## App lock
+
+The app asks for a fingerprint, face or the phone's PIN, pattern or password when it is opened,
+and again after five minutes out of sight (`AppLock.java`, driven from `MainActivity`). WardMate
+keeps the ward on the phone for use with no signal, and without this an unlocked phone shows it
+to whoever picks it up.
+
+- Android 10 and later use the system's biometric prompt, with the screen lock as the fallback;
+  Android 7 to 9 use the system's "confirm your PIN" screen.
+- A recording carries on underneath: the cover hides the web view, it does not pause it.
+- A phone with no screen lock cannot be asked, and opens unlocked.
+- The recent-apps picture is not hidden. `FLAG_SECURE` would hide it but also blocks every
+  screenshot, which residents use to report problems.

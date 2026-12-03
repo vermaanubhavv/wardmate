@@ -88,10 +88,14 @@ patient whose screen the phone never fetched.
 - **Recordings, notes and edits still waiting to be sent are never erased by this.** They exist
   nowhere else.
 - Sign-out erases all of it, as before.
-- Not done: an app lock (Face ID, fingerprint or passcode to open the app). Without it, an
-  unlocked phone shows the saved ward to whoever holds it for up to 48 hours. Encrypting the
-  stores with a key kept on the same phone would not change that; it is worth doing only with
-  the key released by the app lock. Both need native work and an app rebuild.
+- **App lock, in both native apps.** Face ID, fingerprint or the phone's own passcode before
+  the app shows anything, when it is opened and after five minutes out of sight
+  (`AppLock` in `ios/App/App/SceneDelegate.swift`, `android/app/.../AppLock.java`). Native and
+  offline: nothing on the website is involved. It needs an app rebuild, and does not exist in a
+  browser or the home-screen web app, where the 48-hour erase is the only limit.
+- Not done: encrypting the stores with a key the app lock releases. Until then the lock is a
+  screen in front of the data, not a seal on it; the phone's own encryption is what protects a
+  locked or switched-off phone.
 
 ## Data use
 

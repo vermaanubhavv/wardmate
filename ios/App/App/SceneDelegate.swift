@@ -3,9 +3,11 @@ import Capacitor
 import WebKit
 import AuthenticationServices
 import Speech
+import LocalAuthentication
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    private let appLock = AppLock()
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
@@ -13,8 +15,21 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window = UIWindow(windowScene: windowScene)
         window?.rootViewController = PrintingBridgeViewController()
         window?.makeKeyAndVisible()
+        appLock.attach(to: window)
 
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
+    }
+
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        appLock.didEnterBackground()
+    }
+
+    func sceneWillEnterForeground(_ scene: UIScene) {
+        appLock.willEnterForeground()
+    }
+
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        appLock.didBecomeActive()
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
@@ -172,5 +187,115 @@ class PrintingBridgeViewController: CAPBridgeViewController, WKScriptMessageHand
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         view.window ?? ASPresentationAnchor()
+    }
+}
+
+/// The app lock: Face ID, Touch ID or the iPhone's passcode before WardMate shows anything.
+///
+/// WardMate keeps the ward on the phone so it works with no signal (public/sw.js), and it will
+/// show that saved ward to whoever is holding the phone. A locked iPhone protects it; an
+/// unlocked one left on the nurses' station does not. So the app asks who is there when it is
+/// opened, and again after it has been out of sight for LOCK_AFTER.
+///
+/// It is all on the phone and needs no signal: the check is the iPhone's own.
+///
+/// A recording carries on underneath. A round is dictated with the phone in a pocket for ten
+/// minutes; coming back to a lock screen must not have stopped it, so the cover only hides the
+/// web view — it never pauses or reloads it.
+final class AppLock {
+    /// Out of sight for this long and the app locks. Short enough that a phone put down and
+    /// picked up by somebody else is locked; long enough that a glance at a message is not.
+    private static let lockAfter: TimeInterval = 5 * 60
+
+    private weak var window: UIWindow?
+    private var cover: UIView?
+    private var locked = true          // a freshly opened app is locked
+    private var leftAt: Date?
+    private var asking = false
+
+    func attach(to window: UIWindow?) {
+        self.window = window
+        showCover()
+    }
+
+    /// Gone to the background. The cover goes up at once, whether or not the app will lock:
+    /// iOS photographs the screen for the app switcher at this moment, and that picture must
+    /// not be a patient's record.
+    func didEnterBackground() {
+        leftAt = Date()
+        showCover()
+    }
+
+    func willEnterForeground() {
+        if let leftAt = leftAt, Date().timeIntervalSince(leftAt) >= AppLock.lockAfter { locked = true }
+    }
+
+    /// Also runs when the Face ID sheet itself closes, which is why it only ever asks once at
+    /// a time and goes by `locked`, not by having been inactive.
+    func didBecomeActive() {
+        if locked { ask() } else { hideCover() }
+    }
+
+    private func ask() {
+        guard !asking else { return }
+        let context = LAContext()
+        var unavailable: NSError?
+        // An iPhone with no passcode at all cannot be asked, and has no protection of its own
+        // either. Refusing to open would only make the app unusable on it.
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &unavailable) else {
+            return unlock()
+        }
+        asking = true
+        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock WardMate") { [weak self] ok, _ in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.asking = false
+                // Cancelled or failed: the cover stays, with its Unlock button to try again.
+                if ok { self.unlock() }
+            }
+        }
+    }
+
+    private func unlock() {
+        locked = false
+        leftAt = nil
+        hideCover()
+    }
+
+    private func hideCover() {
+        cover?.removeFromSuperview()
+        cover = nil
+    }
+
+    private func showCover() {
+        guard cover == nil, let window = window else { return }
+        let view = UIView(frame: window.bounds)
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.backgroundColor = UIColor(red: 0.949, green: 0.949, blue: 0.969, alpha: 1) // the app's own grey
+
+        let title = UILabel()
+        title.text = "WardMate is locked"
+        title.font = .preferredFont(forTextStyle: .title2)
+        title.textColor = .black
+
+        let button = UIButton(type: .system)
+        button.setTitle("Unlock", for: .normal)
+        button.titleLabel?.font = .preferredFont(forTextStyle: .headline)
+        button.tintColor = UIColor(red: 0.043, green: 0.498, blue: 0.475, alpha: 1) // WardMate teal
+        button.addAction(UIAction { [weak self] _ in self?.ask() }, for: .touchUpInside)
+
+        let stack = UIStackView(arrangedSubviews: [title, button])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 16
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        ])
+
+        window.addSubview(view)
+        cover = view
     }
 }

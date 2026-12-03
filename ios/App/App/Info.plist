@@ -26,6 +26,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Photograph the ward register or a case sheet, so WardMate can read the patients off it instead of you typing them in.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>WardMate keeps your ward on this iPhone so it works with no signal. Face ID makes sure it is you opening it.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>WardMate records your ward round so it can write the notes. Recording only ever starts when you press the record button.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

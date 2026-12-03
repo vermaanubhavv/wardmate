@@ -73,6 +73,22 @@ banner is hidden in the app too: the web view's user agent ends in `WardMateApp`
 (`appendUserAgent` in `capacitor.config.ts`), and `isNativeApp()` in `app/install-hint.tsx`
 checks for it.
 
+## App lock
+
+The app asks for Face ID, Touch ID or the iPhone's passcode when it is opened, and again after
+five minutes in the background (`AppLock`, at the foot of `ios/App/App/SceneDelegate.swift`).
+WardMate keeps the ward on the phone for use with no signal, and without this an unlocked phone
+shows it to whoever picks it up.
+
+- The cover goes up the moment the app leaves the screen, so the app switcher never shows a
+  patient's record.
+- A recording carries on underneath: the cover hides the web view, it does not pause it.
+- An iPhone with no passcode cannot be asked, and opens unlocked.
+- `NSFaceIDUsageDescription` in `Info.plist` is required; without it the app is killed the
+  first time it asks for Face ID.
+- It is in `SceneDelegate.swift` rather than a file of its own because the Xcode project lists
+  its source files one by one, and a new file is not compiled until it is added there.
+
 ## Going back
 
 A swipe in from the left edge goes back a screen (`allowsBackForwardNavigationGestures`), as in
