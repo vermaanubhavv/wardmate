@@ -1,5 +1,6 @@
 "use client";
 
+import { SPEECH_BITRATE } from "@/lib/use-dictation";
 import { useEffect, useRef, useState } from "react";
 import { MicIcon } from "@/app/icons";
 import { usePublishedHeight } from "@/lib/use-published-height";
@@ -180,7 +181,7 @@ export function DictateArea({
       setError("Microphone blocked — allow it for this site in your browser settings.");
       return;
     }
-    const rec = new MediaRecorder(stream, REC_MIME ? { mimeType: REC_MIME } : undefined);
+    const rec = new MediaRecorder(stream, { ...(REC_MIME ? { mimeType: REC_MIME } : {}), audioBitsPerSecond: SPEECH_BITRATE });
     chunksRef.current = [];
     rec.ondataavailable = (e) => e.data.size > 0 && chunksRef.current.push(e.data);
     rec.onstop = async () => {

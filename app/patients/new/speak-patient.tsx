@@ -1,5 +1,6 @@
 "use client";
 
+import { SPEECH_BITRATE } from "@/lib/use-dictation";
 import { useEffect, useRef, useState } from "react";
 import type { SpokenPatient } from "@/lib/read-new-patient";
 import { REC_MIME } from "../[id]/card-kit";
@@ -160,7 +161,7 @@ export default function SpeakPatient({
       streamRef.current = stream;
 
       // Safari on iPhone records mp4; Chrome records webm.
-      const recorder = new MediaRecorder(stream, REC_MIME ? { mimeType: REC_MIME } : undefined);
+      const recorder = new MediaRecorder(stream, { ...(REC_MIME ? { mimeType: REC_MIME } : {}), audioBitsPerSecond: SPEECH_BITRATE });
       chunksRef.current = [];
       recRef.current = { id: crypto.randomUUID(), at: new Date().toISOString() };
       const rec = recRef.current;

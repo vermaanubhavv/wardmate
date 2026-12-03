@@ -1,4 +1,5 @@
 import { startBackgroundRecording, stopBackgroundRecording } from "@/lib/stt/background-service";
+import { SPEECH_BITRATE } from "@/lib/use-dictation";
 import { buildDeepgramParams } from "@/lib/transcription/buildDeepgramUrl";
 
 /**
@@ -171,7 +172,7 @@ export async function openLiveDictation(
       // never leaks into a later rescue clip.
       const chunks: Blob[] = [];
       rescueChunks = chunks;
-      rescue = new MediaRecorder(stream, { mimeType: mime });
+      rescue = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: SPEECH_BITRATE });
       rescue.ondataavailable = (e) => {
         if (e.data.size === 0) return;
         chunks.push(e.data);
