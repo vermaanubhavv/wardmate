@@ -17,6 +17,8 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * The app lock: fingerprint, face, or the phone's PIN, pattern or password before WardMate shows
@@ -50,9 +52,19 @@ final class AppLock {
     /** Ask without waiting for a tap — once per return to the app, so cancelling does not loop. */
     private boolean askOnResume;
     private long leftAt;
+    /** Things waiting for the lock to be passed — see StoreKeyPlugin. */
+    private final List<Runnable> waiting = new ArrayList<>();
 
     AppLock(Activity activity) {
         this.activity = activity;
+    }
+
+    /** Run now if the app is unlocked, otherwise the moment it is. Main thread or not. */
+    void whenUnlocked(Runnable run) {
+        activity.runOnUiThread(() -> {
+            if (locked) waiting.add(run);
+            else run.run();
+        });
     }
 
     void onStart() {
@@ -142,6 +154,9 @@ final class AppLock {
         locked = false;
         leftAt = 0;
         hideCover();
+        List<Runnable> ready = new ArrayList<>(waiting);
+        waiting.clear();
+        for (Runnable run : ready) run.run();
     }
 
     private void hideCover() {

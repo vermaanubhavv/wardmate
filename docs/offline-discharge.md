@@ -93,9 +93,26 @@ patient whose screen the phone never fetched.
   (`AppLock` in `ios/App/App/SceneDelegate.swift`, `android/app/.../AppLock.java`). Native and
   offline: nothing on the website is involved. It needs an app rebuild, and does not exist in a
   browser or the home-screen web app, where the 48-hour erase is the only limit.
-- Not done: encrypting the stores with a key the app lock releases. Until then the lock is a
-  screen in front of the data, not a seal on it; the phone's own encryption is what protects a
-  locked or switched-off phone.
+- **Sealed with the app lock's key (native apps).** Everything waiting to be sent — recordings,
+  the live second-by-second chunks, typed notes, photos, queued taps and discharge edits — and
+  the discharge sections saved on the phone are encrypted with AES-256-GCM (`lib/sealed.ts`,
+  `lib/outbox.ts`, `lib/discharge-local.ts`). The key is 32 random bytes kept in the iPhone's
+  Keychain (`StoreKey` in `SceneDelegate.swift`) or wrapped by the Android Keystore
+  (`StoreKeyPlugin.java`), bound to that one phone, and handed to the page only after the app
+  lock is passed (`lib/native/store-key.ts`).
+- **Two rules outrank the encryption**, because what waits in the outbox exists nowhere else:
+  with no key to hand a row is stored plain rather than not stored, and a row that cannot be
+  opened is listed as sealed and left exactly as it is — never sent, changed or written over.
+  The key is made once and never replaced; if it cannot be read the answer is "no key".
+- **Not sealed: the saved screens** (the whole ward, in the service worker's cache). The worker
+  answers the app's very first request, before any page exists to hand it a key, so sealing
+  them needs an unsealed start page that fetches the key and reloads. That is the next piece;
+  until then the saved screens rest on the phone's own encryption, the app lock and the
+  48-hour erase.
+- Rows stored before sealing existed are read as they are and leave with the next send; they
+  are not re-sealed in place.
+- A browser, the home-screen web app and an app built before this have no key: nothing changes
+  there.
 
 ## Data use
 
@@ -125,6 +142,8 @@ Nothing below has been done; a cloud session has no database and no phone.
   one when a patient is actually opened.
 - Do a live dictation with drug names and numbers and compare it with one from the live site:
   the 16 kHz stream should transcribe the same.
+- In a rebuilt app: record with no signal, close the app, reopen and unlock — the recording must
+  still be listed and must send. Then the same with the phone restarted in between.
 - Watch data use on a weak connection: the first save of a 30-bed ward is about 60 screens.
 
 ## Where the rules come from

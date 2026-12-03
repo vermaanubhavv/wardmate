@@ -18,6 +18,9 @@
 
 import type { NewPatientResult } from "@/lib/new-patient-voice";
 
+import { storeKey } from "@/lib/native/store-key";
+import { openBlob, openJson, sealBlob, sealJson, type Sealed, type SealedBlob } from "@/lib/sealed";
+
 // Deliberately still the old name. A phone may be holding recordings that were made offline
 // and never sent; renaming the database would orphan them somewhere nobody would ever look.
 // A rebrand is not worth losing a round.
@@ -73,7 +76,85 @@ export type Pending = {
   wardId?: string;
   queuedAt: string;
   attempts: number;
+  /** A row sealed with the app lock's key that could not be opened just now (the app is still
+   *  locked, or the key could not be had). It is on the phone and intact; it is listed so
+   *  nobody thinks it gone, but it is never sent, changed or written over in this state. */
+  locked?: true;
 };
+
+// --- Sealing ------------------------------------------------------------------------------
+//
+// In the native apps every row is encrypted with a key the app lock holds
+// (lib/native/store-key.ts), so the words waiting on a phone are not readable off its storage.
+// The id and the time queued stay in the clear: the database needs the first, sorting needs the
+// second, and neither says anything about a patient.
+//
+// Two rules outrank the encryption, because what is in here exists nowhere else:
+//   - With no key to hand, a row is stored plain rather than not stored.
+//   - A row that cannot be opened is left exactly as it is. Nothing overwrites it.
+//
+// Rows written before this existed are plain, and are read as they are. They are not re-sealed
+// in place: rewriting a row that a send is about to delete is how one recording becomes two.
+
+type SealedRow = {
+  id: string;
+  queuedAt: string;
+  sealed: { fields: Sealed; audio?: SealedBlob; photo?: SealedBlob };
+};
+type StoredRow = Pending | SealedRow;
+
+async function toStored(row: Pending): Promise<StoredRow> {
+  const key = await storeKey();
+  if (!key) return row;
+  try {
+    const { audio, photo, ...fields } = row;
+    return {
+      id: row.id,
+      queuedAt: row.queuedAt,
+      sealed: {
+        fields: await sealJson(key, fields),
+        ...(audio ? { audio: await sealBlob(key, audio) } : {}),
+        ...(photo ? { photo: await sealBlob(key, photo) } : {}),
+      },
+    };
+  } catch {
+    return row;
+  }
+}
+
+const lockedRow = (row: SealedRow): Pending => ({
+  id: row.id,
+  queuedAt: row.queuedAt,
+  kind: "action",
+  url: "",
+  label: "Sealed item — unlock WardMate to send it",
+  attempts: 0,
+  locked: true,
+});
+
+async function fromStored(row: StoredRow): Promise<Pending> {
+  if (!("sealed" in row)) return row;
+  const key = await storeKey();
+  if (!key) return lockedRow(row);
+  try {
+    const fields = await openJson<Omit<Pending, "audio" | "photo">>(key, row.sealed.fields);
+    return {
+      ...fields,
+      ...(row.sealed.audio ? { audio: await openBlob(key, row.sealed.audio) } : {}),
+      ...(row.sealed.photo ? { photo: await openBlob(key, row.sealed.photo) } : {}),
+    };
+  } catch {
+    return lockedRow(row);
+  }
+}
+
+/** Write a row. A row that could not be opened is never written back: what is stored under
+ *  its id is the real thing, and this would replace it with the stand-in. */
+async function store(row: Pending) {
+  if (row.locked) return;
+  const stored = await toStored(row);
+  await tx("readwrite", (s) => s.put(stored));
+}
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -122,6 +203,7 @@ type ChunkRow = {
   blob: Blob;
   meta: Omit<Pending, "id" | "queuedAt" | "attempts" | "audio">;
 };
+type SealedChunk = { recId: string; seq: number; sealed: { blob: SealedBlob; meta: Sealed } };
 
 /** Append one timeslice of a recording still in progress. */
 export async function putChunk(
@@ -131,10 +213,20 @@ export async function putChunk(
   meta: ChunkRow["meta"]
 ): Promise<void> {
   try {
+    // A second's wait at most: this runs once a second while somebody is speaking.
+    const key = await storeKey(1000);
+    let row: ChunkRow | SealedChunk = { recId, seq, blob, meta };
+    if (key) {
+      try {
+        row = { recId, seq, sealed: { blob: await sealBlob(key, blob), meta: await sealJson(key, meta) } };
+      } catch {
+        // Kept plain rather than not kept.
+      }
+    }
     await tx(
       "readwrite",
       (s) => {
-        s.put({ recId, seq, blob, meta } satisfies ChunkRow);
+        s.put(row);
       },
       CHUNKS
     );
@@ -171,18 +263,47 @@ export async function clearChunks(recId: string): Promise<void> {
  * any recId already in `pending` (that one finished; its chunks are just not cleared yet).
  */
 export async function recoverInterruptedChunks(): Promise<Pending[]> {
-  let rows: ChunkRow[];
+  let stored: (ChunkRow | SealedChunk)[];
   try {
-    rows = (await tx<ChunkRow[]>("readonly", (s) => s.getAll() as IDBRequest<ChunkRow[]>, CHUNKS)) ?? [];
+    stored =
+      (await tx<(ChunkRow | SealedChunk)[]>(
+        "readonly",
+        (s) => s.getAll() as IDBRequest<(ChunkRow | SealedChunk)[]>,
+        CHUNKS
+      )) ?? [];
   } catch {
     return [];
   }
-  if (rows.length === 0) return [];
+  if (stored.length === 0) return [];
+
+  // A recording with any second that cannot be opened yet is left whole for a later open:
+  // assembling the rest would send it with a hole in it, and then clear the missing second.
+  const key = await storeKey();
+  const rows: ChunkRow[] = [];
+  const unopened = new Set<string>();
+  for (const row of stored) {
+    if (!("sealed" in row)) {
+      rows.push(row);
+      continue;
+    }
+    try {
+      if (!key) throw new Error("locked");
+      rows.push({
+        recId: row.recId,
+        seq: row.seq,
+        blob: await openBlob(key, row.sealed.blob),
+        meta: await openJson<ChunkRow["meta"]>(key, row.sealed.meta),
+      });
+    } catch {
+      unopened.add(row.recId);
+    }
+  }
 
   const pendingIds = new Set((await listPending()).map((p) => p.id));
   const byRec = new Map<string, ChunkRow[]>();
   const staleRecs = new Set<string>();
   for (const r of rows) {
+    if (unopened.has(r.recId)) continue;
     if (pendingIds.has(r.recId)) {
       // That recording finished and is already queued the ordinary way — its chunks are just
       // leftovers.
@@ -236,7 +357,7 @@ export async function saveRecording(
   item: Omit<Pending, "id" | "queuedAt" | "attempts">
 ) {
   const full: Pending = { ...item, id, queuedAt: nextQueuedAt(), attempts: 0 };
-  await tx("readwrite", (s) => s.put(full));
+  await store(full);
   return full;
 }
 
@@ -259,7 +380,7 @@ export async function noteHeard(id: string, heard: string) {
   try {
     const item = (await listPending()).find((p) => p.id === id);
     if (!item) return;
-    await tx("readwrite", (s) => s.put({ ...item, heard }));
+    await store({ ...item, heard });
   } catch {
     return;
   }
@@ -310,7 +431,8 @@ export async function listWaiting(): Promise<(Pending & { sending: boolean })[]>
 }
 
 async function listPending(): Promise<Pending[]> {
-  const all = await tx<Pending[]>("readonly", (s) => s.getAll() as IDBRequest<Pending[]>);
+  const stored = await tx<StoredRow[]>("readonly", (s) => s.getAll() as IDBRequest<StoredRow[]>);
+  const all = await Promise.all(stored.map(fromStored));
   // Oldest first: a round is dictated in bed order, and it should arrive in that order.
   return all.sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
 }
@@ -341,7 +463,7 @@ export function clearInFlight(id: string) {
 }
 
 async function bumpAttempts(item: Pending) {
-  await tx("readwrite", (s) => s.put({ ...item, attempts: item.attempts + 1 }));
+  await store({ ...item, attempts: item.attempts + 1 });
 }
 
 /**
@@ -354,7 +476,7 @@ async function bumpAttempts(item: Pending) {
  * same file went straight back out.
  */
 export function toSend(items: Pending[], uploading: Set<string>, retryRefused: boolean) {
-  return items.filter((i) => !uploading.has(i.id) && (retryRefused || i.attempts === 0));
+  return items.filter((i) => !i.locked && !uploading.has(i.id) && (retryRefused || i.attempts === 0));
 }
 
 export type FlushResult = {

@@ -1,4 +1,6 @@
 import type { DischargeDraft, DischargeSectionId } from "@/lib/discharge-entities";
+import { storeKey } from "@/lib/native/store-key";
+import { openJsonFromText, sealJsonAsText, type SealedText } from "@/lib/sealed";
 
 /**
  * The sections of a discharge summary this phone has saved, kept on the phone.
@@ -7,25 +9,44 @@ import type { DischargeDraft, DischargeSectionId } from "@/lib/discharge-entitie
  * (public/sw.js). That copy is from before anything typed since, so every save — sent or queued
  * — is also remembered here, and laid back over the page when it is older than the save.
  *
- * ponytail: localStorage, one key per summary — fine for text sections; move beside the outbox
- * in IndexedDB if a summary ever outgrows the few-megabyte quota.
+ * ponytail: localStorage, one entry per section — fine for text sections; move beside the
+ * outbox in IndexedDB if a summary ever outgrows the few-megabyte quota.
  */
 const PREFIX = "wm-discharge:";
 
 type Entry = { at: number; value: unknown };
 type Saved = Partial<Record<DischargeSectionId, Entry>>;
+/** As stored: sealed with the app lock's key in the native apps (lib/sealed.ts), plain where
+ *  there is no key. One entry per section, so two saves a moment apart cannot undo each other. */
+type Stored = Entry | { sealed: SealedText };
 
-const keyOf = (patientId: string, summary: string) => `${PREFIX}${patientId}:${summary}`;
+const prefixOf = (patientId: string, summary: string) => `${PREFIX}${patientId}:${summary}:`;
 
-export function localSections(patientId: string, summary: string): Saved {
+export async function localSections(patientId: string, summary: string): Promise<Saved> {
+  const saved: Saved = {};
   try {
-    return JSON.parse(localStorage.getItem(keyOf(patientId, summary)) ?? "{}") as Saved;
+    const prefix = prefixOf(patientId, summary);
+    const key = await storeKey();
+    for (const name of Object.keys(localStorage)) {
+      if (!name.startsWith(prefix)) continue;
+      try {
+        const stored = JSON.parse(localStorage.getItem(name) ?? "null") as Stored | null;
+        if (!stored) continue;
+        // Sealed and no key (the app is still locked): not shown. The outbox still holds
+        // anything unsent, so nothing is lost by leaving it out.
+        const entry = "sealed" in stored ? (key ? await openJsonFromText<Entry>(key, stored.sealed) : null) : stored;
+        if (entry) saved[name.slice(prefix.length) as DischargeSectionId] = entry;
+      } catch {
+        // One unreadable entry does not hide the others.
+      }
+    }
   } catch {
-    return {};
+    // No storage at all.
   }
+  return saved;
 }
 
-export function rememberSection(
+export async function rememberSection(
   patientId: string,
   summary: string,
   section: DischargeSectionId,
@@ -33,15 +54,16 @@ export function rememberSection(
   at = Date.now()
 ) {
   try {
-    const saved = localSections(patientId, summary);
-    saved[section] = { at, value };
-    localStorage.setItem(keyOf(patientId, summary), JSON.stringify(saved));
+    const key = await storeKey();
+    const entry: Entry = { at, value };
+    const stored: Stored = key ? { sealed: await sealJsonAsText(key, entry) } : entry;
+    localStorage.setItem(prefixOf(patientId, summary) + section, JSON.stringify(stored));
   } catch {
     // Private mode or a full quota: the save itself still went to the server or the outbox.
   }
 }
 
-/** Sign-out: a shared phone must not keep the last doctor's summaries. */
+/** Sign-out, or 48 hours without the server: a phone must not keep these. */
 export function clearLocalDischarge() {
   try {
     for (const k of Object.keys(localStorage)) if (k.startsWith(PREFIX)) localStorage.removeItem(k);

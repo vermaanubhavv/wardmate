@@ -14,8 +14,14 @@ public class MainActivity extends BridgeActivity {
         // Must run before super.onCreate(), which is what actually builds the bridge.
         registerPlugin(RecordingServicePlugin.class);
         registerPlugin(OnDeviceSpeechPlugin.class);
-        super.onCreate(savedInstanceState);
+        registerPlugin(StoreKeyPlugin.class);
+        // Before super.onCreate(): a plugin may be asked for the lock as soon as the bridge is up.
         appLock = new AppLock(this);
+        super.onCreate(savedInstanceState);
+    }
+
+    AppLock appLock() {
+        return appLock;
     }
 
     @Override

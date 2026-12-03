@@ -7,7 +7,7 @@ import LocalAuthentication
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
-    private let appLock = AppLock()
+    private let appLock = AppLock.shared
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
@@ -71,6 +71,7 @@ class PrintingBridgeViewController: CAPBridgeViewController, WKScriptMessageHand
         webView?.configuration.userContentController.add(self, name: "print")
         webView?.configuration.userContentController.add(self, name: "googleSignIn")
         webView?.configuration.userContentController.add(self, name: "transcribe")
+        webView?.configuration.userContentController.add(self, name: "storeKey")
         webView?.allowsBackForwardNavigationGestures = true
     }
 
@@ -83,6 +84,10 @@ class PrintingBridgeViewController: CAPBridgeViewController, WKScriptMessageHand
             transcribe(message.body)
             return
         }
+        if message.name == "storeKey" {
+            sendStoreKey(message.body)
+            return
+        }
         guard let webView = webView else { return }
         let printer = UIPrintInteractionController.shared
         let info = UIPrintInfo(dictionary: nil)
@@ -91,6 +96,22 @@ class PrintingBridgeViewController: CAPBridgeViewController, WKScriptMessageHand
         printer.printInfo = info
         printer.printFormatter = webView.viewPrintFormatter()
         printer.present(animated: true)
+    }
+
+    // MARK: - The key that seals what the site keeps on the phone
+
+    /// The site asks for the key (lib/native/store-key.ts) and is answered only once the app
+    /// lock has been passed. No key (the Keychain could not be read) is answered too, so the
+    /// site stores things as it did before rather than waiting for ever.
+    private func sendStoreKey(_ body: Any?) {
+        guard let id = (body as? [String: Any])?["id"] as? String else { return }
+        AppLock.shared.whenUnlocked { [weak self] in
+            var detail: [String: String] = ["id": id]
+            if let key = StoreKey.load() { detail["key"] = key.base64EncodedString() }
+            guard let data = try? JSONSerialization.data(withJSONObject: detail),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            self?.webView?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('wm-store-key', { detail: \(json) }))")
+        }
     }
 
     // MARK: - Trial: on-device speech
@@ -203,6 +224,18 @@ class PrintingBridgeViewController: CAPBridgeViewController, WKScriptMessageHand
 /// minutes; coming back to a lock screen must not have stopped it, so the cover only hides the
 /// web view — it never pauses or reloads it.
 final class AppLock {
+    static let shared = AppLock()
+    private init() {}
+
+    /// Things waiting for the lock to be passed — the page asking for the key that seals what
+    /// it keeps on the phone (StoreKey, below).
+    private var waiting: [() -> Void] = []
+
+    /// Run now if the app is unlocked, otherwise the moment it is.
+    func whenUnlocked(_ run: @escaping () -> Void) {
+        if locked { waiting.append(run) } else { run() }
+    }
+
     /// Out of sight for this long and the app locks. Short enough that a phone put down and
     /// picked up by somebody else is locked; long enough that a glance at a message is not.
     private static let lockAfter: TimeInterval = 5 * 60
@@ -260,6 +293,9 @@ final class AppLock {
         locked = false
         leftAt = nil
         hideCover()
+        let ready = waiting
+        waiting = []
+        ready.forEach { $0() }
     }
 
     private func hideCover() {
@@ -297,5 +333,38 @@ final class AppLock {
 
         window.addSubview(view)
         cover = view
+    }
+}
+
+/// The key that seals the recordings and summaries the site keeps on this iPhone while they
+/// wait (lib/sealed.ts). 32 random bytes in the Keychain: readable only while the iPhone is
+/// unlocked, never included in a backup, never moved to another phone.
+///
+/// Made once and never replaced. If the Keychain cannot be read for any reason other than
+/// "there is no key yet", the answer is no key — making a new one then would leave everything
+/// sealed with the old one unopenable, and what is sealed is words that exist nowhere else.
+enum StoreKey {
+    private static let query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "in.wardmate.app.store",
+        kSecAttrAccount as String: "store-key",
+    ]
+
+    static func load() -> Data? {
+        var find = query
+        find[kSecReturnData as String] = true
+        find[kSecMatchLimit as String] = kSecMatchLimitOne
+        var found: CFTypeRef?
+        let status = SecItemCopyMatching(find as CFDictionary, &found)
+        if status == errSecSuccess { return (found as? Data).flatMap { $0.count == 32 ? $0 : nil } }
+        guard status == errSecItemNotFound else { return nil }
+
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { return nil }
+        let key = Data(bytes)
+        var add = query
+        add[kSecValueData as String] = key
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess ? key : nil
     }
 }

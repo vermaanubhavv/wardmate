@@ -306,7 +306,7 @@ export default function DischargeWorkspace({
         summary ?? "mine"
       );
       if (result.ok) {
-        rememberSection(patientId, summary ?? "mine", section, value);
+        void rememberSection(patientId, summary ?? "mine", section, value);
         if (result.queued) queued = true;
         else savedQuietly.current = true;
         setDirty((s) => {
@@ -330,12 +330,12 @@ export default function DischargeWorkspace({
   useEffect(() => {
     if (oneOff || !summary) return;
     let live = true;
-    void listWaiting().then((waiting) => {
+    void Promise.all([listWaiting(), localSections(patientId, summary)]).then(([waiting, saved]) => {
       const queued = waiting
         .filter((i) => i.action === "dischargeSection" && i.args?.[0] === patientId && i.args?.[3] === summary)
         .map((i) => ({ section: i.args?.[1] as DischargeSectionId, value: i.args?.[2] }));
       const rendered = renderedAt ? Date.parse(renderedAt) : Date.now();
-      if (live) setDraft((d) => withLocalEdits(d, rendered, localSections(patientId, summary), queued));
+      if (live) setDraft((d) => withLocalEdits(d, rendered, saved, queued));
     });
     return () => {
       live = false;
@@ -512,7 +512,7 @@ export default function DischargeWorkspace({
       const result = await runOrQueue("dischargeApprove", "Discharge approval", patientId, section, summary ?? "mine");
       // Remembered as approved, so a page redrawn with no signal does not show it unapproved.
       if (result.ok)
-        rememberSection(patientId, summary ?? "mine", section, {
+        void rememberSection(patientId, summary ?? "mine", section, {
           ...(sectionValue(draftRef.current, section) as object),
           approvedAt: now,
         });
