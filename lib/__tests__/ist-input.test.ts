@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fromIstInput, seenLabel, toIstInput } from "@/lib/format-date";
+import { enteredLine, fromIstInput, seenLabel, toIstInput } from "@/lib/format-date";
 
 describe("IST datetime-local conversion", () => {
   it("shows a UTC instant as Indian wall-clock time, crossing midnight", () => {
@@ -25,5 +25,14 @@ describe("seenLabel", () => {
   });
   it("counts days in IST, not UTC: 2 Dec 7 pm UTC is already 3 Dec in India", () => {
     expect(seenLabel("2026-12-02T19:00:00Z", now)).toMatch(/^Today, 12:30\sam$/i);
+  });
+});
+
+describe("enteredLine", () => {
+  it("reads as a sentence, in IST, with Dr. added once", () => {
+    expect(enteredLine("2026-12-03T05:45:00Z", "A. Sharma")).toMatch(/^Entered on 3 Dec at 11:15\sam by Dr\. A\. Sharma$/i);
+    expect(enteredLine("2026-12-03T05:45:00Z", "Dr. A. Sharma")).toMatch(/by Dr\. A\. Sharma$/);
+    expect(enteredLine("2026-12-03T05:45:00Z", "dr sharma")).toMatch(/by dr sharma$/);
+    expect(enteredLine("2026-12-03T05:45:00Z", null)).toMatch(/^Entered on 3 Dec at 11:15\sam$/i);
   });
 });

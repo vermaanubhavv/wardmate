@@ -885,11 +885,8 @@ export default async function PatientPage({
                                 key={entry.id}
                                 entryId={entry.id}
                                 patientId={patient.id}
-                                time={
-                                  entry.processed_at
-                                    ? `seen ${wardTime(entry.recorded_at)}, entered ${dateTime(entry.processed_at)}`
-                                    : wardTime(entry.recorded_at)
-                                }
+                                // When it was entered sits behind the card's grey arrow, not here.
+                                time={wardTime(entry.recorded_at)}
                                 recordedAt={entry.recorded_at}
                   enteredAt={entry.processed_at}
                                 transcript={entry.transcript}
@@ -1231,11 +1228,7 @@ function CaseHistorySection({
                   embedded
                   entryId={entry.id}
                   patientId={patientId}
-                  time={
-                    entry.processed_at
-                      ? `${shortDate(entry.recorded_at)}, entered ${dateTime(entry.processed_at)}`
-                      : shortDate(entry.recorded_at)
-                  }
+                  time={shortDate(entry.recorded_at)}
                   recordedAt={entry.recorded_at}
                   enteredAt={entry.processed_at}
                   transcript={entry.transcript}

@@ -2,7 +2,8 @@
 
 import { ConfirmSubmit } from "../../action-sheet";
 import EntrySeenChip from "./entry-seen-chip";
-import { dateTime } from "@/lib/format-date";
+import { enteredLine } from "@/lib/format-date";
+import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { mergeLabelValue } from "@/lib/patients";
@@ -157,6 +158,7 @@ export default function EntryCard({
   embedded?: boolean;
 }) {
   const [showEvidence, setShowEvidence] = useState(false);
+  const [showEntered, setShowEntered] = useState(false);
   const [editingWords, setEditingWords] = useState(false);
   const [editingValue, setEditingValue] = useState<string | null>(null);
   // Reading is the default and correcting is a mode. A record is read twenty times for every
@@ -206,10 +208,32 @@ export default function EntryCard({
 
       <div className={embedded ? "px-4 pb-3 pt-3" : "px-4 pb-3"}>
         {recordedAt ? (
-          <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-            <EntrySeenChip entryId={entryId} recordedAt={recordedAt} />
-            {enteredAt && <span className="text-footnote tabular-nums text-muted">entered {dateTime(enteredAt)}</span>}
-            {embedded && by && <span className="text-caption2 uppercase tracking-wide text-muted">{by}</span>}
+          <div className="mb-2">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <EntrySeenChip entryId={entryId} recordedAt={recordedAt} />
+              {embedded && by && <span className="text-caption2 uppercase tracking-wide text-muted">{by}</span>}
+              {/* Back-dated only: when it really went in, folded away at the row's edge. */}
+              {enteredAt && (
+                <button
+                  type="button"
+                  onClick={() => setShowEntered((v) => !v)}
+                  aria-expanded={showEntered}
+                  aria-label="When this was entered"
+                  className="tap ml-auto grid h-7 w-7 place-items-center rounded-full text-[#aeaeb2] active:bg-chip"
+                >
+                  <ChevronRight
+                    className={"h-4 w-4 transition-transform motion-reduce:transition-none " + (showEntered ? "rotate-90" : "")}
+                    strokeWidth={2.6}
+                    aria-hidden
+                  />
+                </button>
+              )}
+            </div>
+            {enteredAt && showEntered && (
+              <p className="mt-2 rounded-[8px] bg-background px-2.5 py-2 text-footnote tabular-nums text-muted">
+                {enteredLine(enteredAt, by)}
+              </p>
+            )}
           </div>
         ) : (
           embedded && (

@@ -54,3 +54,12 @@ export function seenLabel(iso: string, now: number = Date.now()): string {
 
 /** How far back a resident may set when an entry was seen ("Seen" chip, timeline edit). */
 export const SEEN_MAX_DAYS = 30;
+
+/** The line behind a back-dated entry's grey arrow: "Entered on 3 Dec at 11:15 am by Dr. Sharma".
+ *  "Dr." is added unless the name already carries it; no name, no "by". */
+export function enteredLine(iso: string, name: string | null | undefined): string {
+  const time = new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
+  const who = name?.trim();
+  const by = who ? ` by ${/^dr\b\.?/i.test(who) ? who : `Dr. ${who}`}` : "";
+  return `Entered on ${shortDate(iso)} at ${time}${by}`;
+}
